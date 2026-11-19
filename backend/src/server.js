@@ -1,13 +1,55 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const errorHandler = require('./middleware/errorHandler');
 const User = require('./models/User');
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173', credentials: true }));
+const configuredOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map(origin => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const allowedOrigins = new Set([
+  'https://inventory-warehouse-management-syst-blue.vercel.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  ...configuredOrigins
+]);
+let dbConnectionPromise;
+
+mongoose.connection.on('disconnected', () => {
+  dbConnectionPromise = null;
+});
+
+const ensureDatabaseConnection = async () => {
+  if (mongoose.connection.readyState === 1) return;
+  if (!dbConnectionPromise) {
+    dbConnectionPromise = connectDB().catch(error => {
+      dbConnectionPromise = null;
+      throw error;
+    });
+  }
+  await dbConnectionPromise;
+};
+
+app.use(cors({
+  origin(origin, callback) {
+    callback(null, !origin || allowedOrigins.has(origin));
+  },
+  credentials: true
+}));
 app.use(express.json({ limit: '2mb' }));
+app.use(async (req, res, next) => {
+  if (req.method === 'OPTIONS') return next();
+  try {
+    await ensureDatabaseConnection();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/auth', require('./routes/authRoutes'));
@@ -29,7 +71,7 @@ app.use('/api/dashboard', require('./routes/dashboardRoutes'));
 app.use(errorHandler);
 
 const start = async () => {
-  await connectDB();
+  await ensureDatabaseConnection();
   await migrateLegacyRoles();
   app.listen(process.env.PORT || 5000, () => console.log(`Server running on port ${process.env.PORT || 5000}`));
 };
@@ -60,6 +102,8 @@ async function migrateLegacyRoles() {
   );
   await User.syncIndexes();
 }
-start().catch(error => { console.error(error); process.exit(1); });
+if (require.main === module) {
+  start().catch(error => { console.error(error); process.exit(1); });
+}
 
 module.exports = app;

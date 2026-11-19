@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
@@ -6,6 +6,11 @@ export function AuthProvider({ children }) {
     const storedUser = JSON.parse(localStorage.getItem('user') || 'null');
     return storedUser;
   });
+  useEffect(() => {
+    const clearSession = () => setUser(null);
+    window.addEventListener('stockflow:unauthorized', clearSession);
+    return () => window.removeEventListener('stockflow:unauthorized', clearSession);
+  }, []);
   const login = useCallback((token, nextUser) => {
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(nextUser));

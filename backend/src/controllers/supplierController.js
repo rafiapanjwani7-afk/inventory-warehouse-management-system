@@ -11,7 +11,7 @@ const { syncStockAlert } = require('../services/inventoryAlertService');
 const { recordActivity } = require('../services/activityService');
 const { notifyRoles, notifyUsers, notifyWarehouseStakeholders } = require('../services/notificationService');
 
-const requestStatuses = ['Pending', 'Approved', 'Rejected', 'In Transit', 'Completed', 'Cancelled'];
+const requestStatuses = ['Pending', 'Approved', 'Rejected', 'In Transit', 'Received', 'Completed', 'Cancelled'];
 const failure = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 
@@ -70,7 +70,8 @@ const validateRequestPayload = async (body, supplierId, session, excludeRequestI
       throw failure('A valid batch number and expiry date of today or later are required for this product');
     }
     const duplicateFilter = {
-      product: product._id, warehouse: warehouse._id, batchNumber,
+      product: product._id, warehouse: warehouse._id,
+      $or: [{ batchNumber }, { 'dispatch.batchNumber': batchNumber }],
       status: { $in: ['Pending', 'Approved', 'In Transit'] }
     };
     if (excludeRequestId) duplicateFilter._id = { $ne: excludeRequestId };
@@ -313,6 +314,8 @@ exports.dispatch = async (req, res, next) => {
     const quantity = Number(req.body.dispatchQuantity);
     const carrier = cleanText(req.body.carrier);
     const trackingNumber = cleanText(req.body.trackingNumber);
+    const batchNumber = cleanText(req.body.batchNumber);
+    const expiryDate = req.body.expiryDate ? new Date(req.body.expiryDate) : null;
     const notes = cleanText(req.body.deliveryNotes);
     if (!req.body.dispatchDate || Number.isNaN(dispatchDate.getTime()) || dispatchDate > new Date()) {
       throw failure('Choose a valid dispatch date that is not in the future');
@@ -320,6 +323,11 @@ exports.dispatch = async (req, res, next) => {
     if (!Number.isInteger(quantity) || quantity <= 0) throw failure('Dispatch quantity must be a whole number greater than zero');
     if (!carrier || carrier.length > 120) throw failure('Courier or transport company is required');
     if (!trackingNumber || trackingNumber.length > 120) throw failure('Tracking number is required');
+    if (batchNumber.length > 100) throw failure('Batch number must be 100 characters or fewer');
+    if (Boolean(batchNumber) !== Boolean(expiryDate)) throw failure('Provide both a batch number and expiry date, or leave both blank');
+    if (expiryDate && (Number.isNaN(expiryDate.getTime()) || expiryDate < startOfUtcDay())) {
+      throw failure('Choose a valid expiry date of today or later');
+    }
     if (notes.length > 1000) throw failure('Delivery notes must be 1000 characters or fewer');
 
     await session.withTransaction(async () => {
@@ -330,17 +338,37 @@ exports.dispatch = async (req, res, next) => {
       if (request.status !== 'Approved') throw failure('Only approved requests can be dispatched');
       if (request.workflowVersion !== 2) throw failure('This request was approved under the previous inventory workflow and cannot be dispatched again');
       if (quantity > request.quantity) throw failure('Dispatch quantity cannot exceed the approved request quantity');
-      request.dispatch = { date: dispatchDate, quantity, carrier, trackingNumber, notes };
+      const product = await Product.findById(request.product).select('name trackExpiry').session(session);
+      if (!product) throw failure('The requested product is no longer available', 404);
+      if (product.trackExpiry && (!batchNumber || !expiryDate)) {
+        throw failure('A batch number and expiry date are required for this tracked product');
+      }
+      if (product.trackExpiry && expiryDate) {
+        const duplicateBatch = await InventoryBatch.exists({
+          product: product._id, warehouse: request.warehouse, batchNumber
+        }).session(session);
+        const duplicateRequest = await SupplyRequest.exists({
+          _id: { $ne: request._id },
+          product: product._id,
+          warehouse: request.warehouse,
+          $or: [{ batchNumber }, { 'dispatch.batchNumber': batchNumber }],
+          status: { $in: ['Pending', 'Approved', 'In Transit'] }
+        }).session(session);
+        if (duplicateBatch || duplicateRequest) {
+          throw failure('This batch number is already recorded or requested for this product and warehouse', 409);
+        }
+      }
+      request.dispatch = { date: dispatchDate, quantity, carrier, trackingNumber, batchNumber, expiryDate, notes };
       request.status = 'In Transit';
       await request.save({ session });
       await recordActivity(req, {
         action: 'supply-request-dispatched', module: 'suppliers',
-        description: `Dispatched ${quantity} units for supply request ${request._id}.`,
+        description: `Dispatched ${quantity} ${product.name} units on ${dispatchDate.toISOString().slice(0, 10)} via ${carrier} (tracking ${trackingNumber}) for supply request ${request._id}${batchNumber ? `, batch ${batchNumber} expiring ${expiryDate.toISOString().slice(0, 10)}` : ''}${notes ? `; notes: ${notes}` : ''}.`,
         relatedRecordId: request._id, session
       });
       await notifyWarehouseStakeholders(request.warehouse, {
         type: 'supply-request', title: 'Supplier shipment in transit',
-        message: `Shipment ${trackingNumber} is on its way to the assigned warehouse.`,
+        message: `${quantity} ${product.name} units are on their way via ${carrier}. Tracking: ${trackingNumber}.`,
         relatedType: 'SupplyRequest', relatedId: request._id,
         dedupeKey: `supply-request-dispatched:${request._id}`
       }, session);
@@ -368,19 +396,20 @@ exports.receive = async (req, res, next) => {
       if (request.workflowVersion !== 2) throw failure('This request does not use the verified-receipt workflow');
       const product = await Product.findById(request.product).session(session);
       if (!product) throw failure('The requested product is no longer available', 404);
+      const batchNumber = request.dispatch?.batchNumber || request.batchNumber;
+      const expiryDate = request.dispatch?.expiryDate || request.expiryDate;
 
       const batchAllocations = [];
       if (product.trackExpiry) {
-        if (!request.batchNumber || !request.expiryDate) {
+        if (!batchNumber || !expiryDate) {
           throw failure('The tracked product delivery is missing its batch number or expiry date');
         }
-        if (request.expiryDate < startOfUtcDay()) throw failure('Expired batches cannot be received');
-        const batchNumber = request.batchNumber.trim();
+        if (expiryDate < startOfUtcDay()) throw failure('Expired batches cannot be received');
         await InventoryBatch.create([{
           product: product._id,
           warehouse: request.warehouse,
           batchNumber,
-          expiryDate: request.expiryDate,
+          expiryDate,
           quantity,
           receivedQuantity: quantity,
           availableQuantity: quantity,
@@ -389,7 +418,7 @@ exports.receive = async (req, res, next) => {
           receivedAt: new Date(),
           createdBy: req.user._id
         }], { session });
-        batchAllocations.push({ batchNumber, expiryDate: request.expiryDate, quantity });
+        batchAllocations.push({ batchNumber, expiryDate, quantity });
       }
 
       const stock = await Stock.findOneAndUpdate(
@@ -403,7 +432,7 @@ exports.receive = async (req, res, next) => {
         transactionType: 'stock-in',
         quantity,
         note: `Verified supplier receipt for request ${request._id}`,
-        batchReference: product.trackExpiry ? request.batchNumber : '',
+        batchReference: product.trackExpiry ? batchNumber : '',
         batchAllocations,
         relatedSupplyRequest: request._id,
         performedBy: req.user._id
@@ -414,11 +443,11 @@ exports.receive = async (req, res, next) => {
       });
 
       request.receipt = { quantity, receivedAt: new Date(), receivedBy: req.user._id, notes };
-      request.status = 'Completed';
+      request.status = 'Received';
       await request.save({ session });
       await recordActivity(req, {
         action: 'supply-delivery-received', module: 'suppliers',
-        description: `Verified receipt of ${quantity} units for supply request ${request._id}.`,
+        description: `Verified receipt of ${quantity} ${product.name} units for supply request ${request._id}${notes ? `; receipt notes: ${notes}` : ''}.`,
         relatedRecordId: request._id, session
       });
       await notifyUsers([request.supplier], {

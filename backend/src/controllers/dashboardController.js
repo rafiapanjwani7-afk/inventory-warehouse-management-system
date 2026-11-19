@@ -164,7 +164,7 @@ const getSupplierOverview = async user => {
         requestedQuantity: { $sum: '$quantity' },
         receivedQuantity: { $sum: { $cond: [
           { $or: [
-            { $eq: ['$status', 'Completed'] },
+            { $in: ['$status', ['Completed', 'Received']] },
             { $and: [
               { $eq: ['$status', 'Approved'] },
               { $ne: [{ $ifNull: ['$workflowVersion', 1] }, 2] }
@@ -181,7 +181,7 @@ const getSupplierOverview = async user => {
     Notification.countDocuments({ user: user._id, readAt: null })
   ]);
   const counts = statusCounts.reduce((result, item) => ({ ...result, [item._id]: item.count }), {
-    Pending: 0, Approved: 0, Rejected: 0, 'In Transit': 0, Completed: 0, Cancelled: 0
+    Pending: 0, Approved: 0, Rejected: 0, 'In Transit': 0, Received: 0, Completed: 0, Cancelled: 0
   });
   const visibleRequests = requests.map(request => {
     const result = request.toObject();
@@ -199,11 +199,11 @@ const getSupplierOverview = async user => {
     approvedRequests: counts.Approved,
     rejectedRequests: counts.Rejected,
     inTransitDeliveries: counts['In Transit'],
-    completedDeliveries: counts.Completed,
+    completedDeliveries: counts.Received + counts.Completed,
     requestStatus: counts,
     requestHistory: visibleRequests,
     recentRequests: visibleRequests.slice(0, 6),
-    deliveryTracking: visibleRequests.filter(request => ['In Transit', 'Completed'].includes(request.status)).slice(0, 8),
+    deliveryTracking: visibleRequests.filter(request => ['In Transit', 'Received', 'Completed'].includes(request.status)).slice(0, 8),
     monthlySupplyHistory,
     notifications,
     unreadNotifications

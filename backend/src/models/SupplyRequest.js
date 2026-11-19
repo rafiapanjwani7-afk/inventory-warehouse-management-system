@@ -11,6 +11,8 @@ const dispatchSchema = new mongoose.Schema({
   quantity: { type: Number, min: 1 },
   carrier: { type: String, trim: true, maxlength: 120 },
   trackingNumber: { type: String, trim: true, maxlength: 120 },
+  batchNumber: { type: String, trim: true, maxlength: 100, default: '' },
+  expiryDate: Date,
   notes: { type: String, trim: true, maxlength: 1000, default: '' }
 }, { _id: false });
 
@@ -34,7 +36,7 @@ const schema = new mongoose.Schema({
   expiryDate: Date,
   status: {
     type: String,
-    enum: ['Pending', 'Approved', 'Rejected', 'In Transit', 'Completed', 'Cancelled'],
+    enum: ['Pending', 'Approved', 'Rejected', 'In Transit', 'Received', 'Completed', 'Cancelled'],
     default: 'Pending'
   },
   workflowVersion: Number,

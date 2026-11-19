@@ -13,7 +13,7 @@ import UserAvatar from '../components/UserAvatar';
 import { alert } from '../utils/alerts';
 import uploadImage from '../utils/uploadImage';
 
-const requestStatuses = ['Pending', 'Approved', 'In Transit', 'Completed', 'Rejected', 'Cancelled'];
+const requestStatuses = ['Pending', 'Approved', 'In Transit', 'Received', 'Completed', 'Rejected', 'Cancelled'];
 const today = () => new Date().toISOString().slice(0, 10);
 const requestProductName = request => request?.product?.name || request?.proposedProduct?.name || 'Proposed product';
 const formatDate = value => value ? new Date(value).toLocaleDateString() : '—';
@@ -47,6 +47,7 @@ function StatusBadge({ status }) {
     Pending: 'bg-amber-50 text-amber-700 ring-amber-200',
     Approved: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
     'In Transit': 'bg-sky-50 text-sky-700 ring-sky-200',
+    Received: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
     Completed: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
     Rejected: 'bg-rose-50 text-rose-700 ring-rose-200',
     Cancelled: 'bg-slate-100 text-slate-600 ring-slate-200'
@@ -168,13 +169,13 @@ function RequestDetails({ request }) {
       <Detail label="Proposed unit price" value={money(request.unitPrice || request.product?.price)}/>
       <Detail label="Expected delivery" value={formatDate(request.expectedDeliveryDate)}/>
       <Detail label="Submitted" value={formatDate(request.createdAt)}/>
-      <Detail label="Batch / expiry" value={request.batchNumber ? `${request.batchNumber} · ${formatDate(request.expiryDate)}` : 'Not expiry-tracked'}/>
+      <Detail label="Requested batch / expiry" value={request.batchNumber ? `${request.batchNumber} · ${formatDate(request.expiryDate)}` : 'Not expiry-tracked'}/>
     </dl>
     {request.proposedProduct?.description && <Detail label="Proposed product description" value={request.proposedProduct.description}/>}
     {request.notes && <Detail label="Supplier notes" value={request.notes}/>}
     {request.adminRemarks && <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Admin remarks</p><p className="mt-2 whitespace-pre-wrap text-sm text-indigo-950">{request.adminRemarks}</p></div>}
     {request.legacyReceipt && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><p className="font-semibold">Previously received</p><p className="mt-1">This request was completed under the earlier approval workflow. It is retained for history and cannot be dispatched or received again.</p></div>}
-    {request.dispatch && <div className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-800">Delivery tracking</h3><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Detail label="Dispatch date" value={formatDate(request.dispatch.date)}/><Detail label="Dispatch quantity" value={request.dispatch.quantity}/><Detail label="Courier / transport" value={request.dispatch.carrier}/><Detail label="Tracking number" value={request.dispatch.trackingNumber}/>{request.dispatch.notes && <Detail label="Delivery notes" value={request.dispatch.notes}/>}</dl></div>}
+    {request.dispatch && <div className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-800">Delivery tracking</h3><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Detail label="Dispatch date" value={formatDate(request.dispatch.date)}/><Detail label="Dispatch quantity" value={request.dispatch.quantity}/><Detail label="Courier / transport" value={request.dispatch.carrier}/><Detail label="Tracking number" value={request.dispatch.trackingNumber}/>{(request.dispatch.batchNumber || request.dispatch.expiryDate) && <Detail label="Dispatch batch / expiry" value={`${request.dispatch.batchNumber || '—'} · ${formatDate(request.dispatch.expiryDate)}`} />}{request.dispatch.notes && <Detail label="Delivery notes" value={request.dispatch.notes}/>}</dl></div>}
     {request.receipt && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><h3 className="font-semibold text-emerald-900">Warehouse receipt verified</h3><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Detail label="Received quantity" value={request.receipt.quantity}/><Detail label="Received at" value={formatDate(request.receipt.receivedAt)}/><Detail label="Verified by" value={request.receipt.receivedBy?.name}/>{request.receipt.notes && <Detail label="Receipt notes" value={request.receipt.notes}/>}</dl></div>}
   </div>;
 }
@@ -183,11 +184,66 @@ function Detail({ label, value }) {
   return <div className="min-w-0"><dt className="text-xs font-medium text-slate-500">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-slate-800">{value || '—'}</dd></div>;
 }
 
+function SupplierDispatchModal({ request, onClose, onDispatched }) {
+  const [form, setForm] = useState(() => ({
+    dispatchDate: today(),
+    dispatchQuantity: String(request.quantity),
+    carrier: request.dispatch?.carrier || '',
+    trackingNumber: request.dispatch?.trackingNumber || '',
+    batchNumber: request.dispatch?.batchNumber || request.batchNumber || '',
+    expiryDate: request.dispatch?.expiryDate
+      ? new Date(request.dispatch.expiryDate).toISOString().slice(0, 10)
+      : request.expiryDate ? new Date(request.expiryDate).toISOString().slice(0, 10) : '',
+    deliveryNotes: request.dispatch?.notes || ''
+  }));
+  const [saving, setSaving] = useState(false);
+  const trackedProduct = Boolean(request.product?.trackExpiry);
+
+  const submitDispatch = async event => {
+    event.preventDefault();
+    const hasBatchNumber = Boolean(form.batchNumber.trim());
+    const hasExpiryDate = Boolean(form.expiryDate);
+    if (hasBatchNumber !== hasExpiryDate) {
+      alert.error('Incomplete batch details', 'Provide both a batch number and expiry date, or leave both blank.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.patch(`/supply-requests/${request._id}/dispatch`, {
+        ...form, dispatchQuantity: Number(form.dispatchQuantity)
+      });
+      await onDispatched();
+      onClose();
+      alert.success('Dispatch details submitted', 'The assigned warehouse has been notified of the shipment.');
+    } catch (requestError) {
+      setSaving(false);
+      alert.error('Could not submit dispatch', requestError.response?.data?.message || requestError.message);
+    }
+  };
+
+  return <Modal open title="Dispatch product" onClose={() => !saving && onClose()} className="max-w-2xl">
+    <form onSubmit={submitDispatch} className="space-y-4">
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="font-semibold text-slate-800">{requestProductName(request)}</p><p className="mt-1 text-xs text-slate-500">{request.warehouse?.name} · {request.quantity} units approved</p></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Dispatch date" type="date" max={today()} value={form.dispatchDate} onChange={event => setForm(current => ({ ...current, dispatchDate: event.target.value }))} required/>
+        <Field label="Dispatched quantity" type="number" min="1" max={request.quantity} step="1" value={form.dispatchQuantity} onChange={event => setForm(current => ({ ...current, dispatchQuantity: event.target.value }))} required/>
+        <Field label="Courier name / transport company" value={form.carrier} onChange={event => setForm(current => ({ ...current, carrier: event.target.value }))} maxLength="120" required/>
+        <Field label="Tracking number" value={form.trackingNumber} onChange={event => setForm(current => ({ ...current, trackingNumber: event.target.value }))} maxLength="120" required/>
+        <Field label="Batch / lot number" value={form.batchNumber} onChange={event => setForm(current => ({ ...current, batchNumber: event.target.value }))} maxLength="100" required={trackedProduct}/>
+        <Field label="Expiry date" type="date" min={today()} value={form.expiryDate} onChange={event => setForm(current => ({ ...current, expiryDate: event.target.value }))} required={trackedProduct}/>
+        <Field label="Delivery notes" textarea className="sm:col-span-2" value={form.deliveryNotes} onChange={event => setForm(current => ({ ...current, deliveryNotes: event.target.value }))} maxLength="1000"/>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><button type="button" onClick={onClose} disabled={saving} className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 disabled:opacity-60">Cancel</button><button disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><Truck size={15}/>{saving ? 'Submitting…' : 'Dispatch Product'}</button></div>
+    </form>
+  </Modal>;
+}
+
 export function SupplierRequestsPage() {
   const { requests, loading, error, load } = useSupplyRequests();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [selected, setSelected] = useState(null);
+  const [dispatching, setDispatching] = useState(null);
   const filtered = useMemo(() => requests.filter(request => {
     const text = `${requestProductName(request)} ${request.product?.sku || ''} ${request.warehouse?.name || ''} ${request.dispatch?.trackingNumber || ''}`.toLowerCase();
     return (status === 'all' || request.status === status) && text.includes(search.trim().toLowerCase());
@@ -224,6 +280,7 @@ export function SupplierRequestsPage() {
           <StatusBadge key={`${request._id}-status`} status={request.status}/>,
           <div key={`${request._id}-actions`} className="flex items-center gap-1">
             <button type="button" aria-label="View request details" title="View details" onClick={() => setSelected(request)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-indigo-600"><Eye size={16}/></button>
+            {request.status === 'Approved' && <button type="button" aria-label={`Dispatch product for ${requestProductName(request)}`} title="Dispatch Product" onClick={() => setDispatching(request)} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white hover:bg-indigo-700"><Truck size={14}/>Dispatch Product</button>}
             {request.status === 'Pending' && <>
               <Link aria-label="Edit request" title="Edit request" to={`/supplier/requests/new?edit=${request._id}`} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-indigo-600"><Pencil size={15}/></Link>
               <button type="button" aria-label="Cancel request" title="Cancel request" onClick={() => cancel(request)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"><XCircle size={16}/></button>
@@ -234,6 +291,7 @@ export function SupplierRequestsPage() {
     <Modal open={Boolean(selected)} title="Supply request details" onClose={() => setSelected(null)} className="max-w-2xl">
       {selected && <RequestDetails request={selected}/>}
     </Modal>
+    {dispatching && <SupplierDispatchModal key={dispatching._id} request={dispatching} onClose={() => setDispatching(null)} onDispatched={load}/>}
   </div>;
 }
 
@@ -366,33 +424,13 @@ export function CreateSupplyRequestPage() {
 export function SupplierDeliveriesPage() {
   const { requests, loading, error, load } = useSupplyRequests();
   const [dispatching, setDispatching] = useState(null);
-  const [form, setForm] = useState({});
-  const [saving, setSaving] = useState(false);
-  const deliveries = requests.filter(request => ['Approved', 'In Transit', 'Completed'].includes(request.status));
-  const startDispatch = request => {
-    setDispatching(request);
-    setForm({ dispatchDate: today(), dispatchQuantity: String(request.quantity), carrier: '', trackingNumber: '', deliveryNotes: '' });
-  };
-  const submitDispatch = async event => {
-    event.preventDefault();
-    setSaving(true);
-    try {
-      await api.patch(`/supply-requests/${dispatching._id}/dispatch`, {
-        ...form, dispatchQuantity: Number(form.dispatchQuantity)
-      });
-      setDispatching(null);
-      await load();
-      alert.success('Dispatch details submitted', 'The assigned warehouse has been notified of the shipment.');
-    } catch (requestError) {
-      alert.error('Could not submit dispatch', requestError.response?.data?.message || requestError.message);
-    } finally { setSaving(false); }
-  };
+  const deliveries = requests.filter(request => ['Approved', 'In Transit', 'Received', 'Completed'].includes(request.status));
 
   return <div>
     <PageTitle title="My deliveries" description="Submit shipment details for approved requests and track warehouse receipt."/>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
       ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
-      : <DataTable columns={['Product', 'Warehouse', 'Quantity', 'Courier / tracking', 'Dispatch', 'Receipt', 'Status', 'Action']} empty="Approved and completed deliveries will appear here." rows={deliveries.map(request => ({
+      : <DataTable columns={['Product', 'Warehouse', 'Quantity', 'Courier / tracking', 'Dispatch', 'Batch / expiry', 'Receipt', 'Status', 'Action']} empty="Approved and received deliveries will appear here." rows={deliveries.map(request => ({
         id: request._id,
         cells: [
           <div className="flex min-w-44 items-center gap-2" key={`${request._id}-product`}><ProductImage src={request.product} alt={requestProductName(request)} className="h-10 w-10 shrink-0"/><div><p className="font-semibold text-slate-800">{requestProductName(request)}</p><p className="text-xs text-slate-500">Request {request._id.slice(-6)}</p></div></div>,
@@ -400,26 +438,19 @@ export function SupplierDeliveriesPage() {
           request.dispatch?.quantity || request.quantity,
           request.dispatch ? <div key={`${request._id}-tracking`} className="max-w-44"><p className="truncate font-medium text-slate-800">{request.dispatch.carrier}</p><p className="truncate text-xs text-slate-500">{request.dispatch.trackingNumber}</p></div> : 'Awaiting dispatch',
           formatDate(request.dispatch?.date),
+          (request.dispatch?.batchNumber || request.batchNumber || request.dispatch?.expiryDate || request.expiryDate)
+            ? `${request.dispatch?.batchNumber || request.batchNumber || '—'} · ${formatDate(request.dispatch?.expiryDate || request.expiryDate)}`
+            : '—',
           request.receipt ? `${request.receipt.quantity} received · ${formatDate(request.receipt.receivedAt)}` : request.legacyReceipt ? 'Previously received' : 'Awaiting warehouse',
           <StatusBadge key={`${request._id}-status`} status={request.status}/>,
           request.status === 'Approved'
-            ? <button type="button" onClick={() => startDispatch(request)} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white hover:bg-indigo-700"><Truck size={14}/>Submit dispatch</button>
+            ? <button type="button" onClick={() => setDispatching(request)} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white hover:bg-indigo-700"><Truck size={14}/>Submit dispatch</button>
             : <button type="button" onClick={() => setDispatching(request)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Eye size={14}/>Details</button>
         ]
       }))}/>}
-    <Modal open={Boolean(dispatching)} title={dispatching?.status === 'Approved' ? 'Submit dispatch details' : 'Delivery tracking'} onClose={() => setDispatching(null)} className="max-w-2xl">
-      {dispatching?.status === 'Approved' ? <form onSubmit={submitDispatch} className="space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="font-semibold text-slate-800">{requestProductName(dispatching)}</p><p className="mt-1 text-xs text-slate-500">{dispatching.warehouse?.name} · {dispatching.quantity} units approved</p></div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Dispatch date" type="date" max={today()} value={form.dispatchDate || ''} onChange={event => setForm(current => ({ ...current, dispatchDate: event.target.value }))} required/>
-          <Field label="Dispatch quantity" type="number" min="1" max={dispatching.quantity} step="1" value={form.dispatchQuantity || ''} onChange={event => setForm(current => ({ ...current, dispatchQuantity: event.target.value }))} required/>
-          <Field label="Courier / transport company" value={form.carrier || ''} onChange={event => setForm(current => ({ ...current, carrier: event.target.value }))} maxLength="120" required/>
-          <Field label="Tracking number" value={form.trackingNumber || ''} onChange={event => setForm(current => ({ ...current, trackingNumber: event.target.value }))} maxLength="120" required/>
-          <Field label="Delivery notes" textarea className="sm:col-span-2" value={form.deliveryNotes || ''} onChange={event => setForm(current => ({ ...current, deliveryNotes: event.target.value }))} maxLength="1000"/>
-        </div>
-        <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><button type="button" onClick={() => setDispatching(null)} className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">Cancel</button><button disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-60"><Truck size={15}/>{saving ? 'Submitting…' : 'Submit dispatch'}</button></div>
-      </form> : dispatching && <RequestDetails request={dispatching}/>}
-    </Modal>
+    {dispatching?.status === 'Approved'
+      ? <SupplierDispatchModal key={dispatching._id} request={dispatching} onClose={() => setDispatching(null)} onDispatched={load}/>
+      : <Modal open={Boolean(dispatching)} title="Delivery tracking" onClose={() => setDispatching(null)} className="max-w-2xl">{dispatching && <RequestDetails request={dispatching}/>}</Modal>}
   </div>;
 }
 
@@ -458,7 +489,9 @@ export function WarehouseReceiptsPage() {
           request.supplier?.companyName || request.supplier?.name || '—',
           <div key={`${request._id}-dispatch`}><p className="font-medium text-slate-800">{request.dispatch?.carrier}</p><p className="text-xs text-slate-500">{request.dispatch?.trackingNumber}</p></div>,
           formatDate(request.expectedDeliveryDate),
-          request.batchNumber ? `${request.batchNumber} · ${formatDate(request.expiryDate)}` : '—',
+          (request.dispatch?.batchNumber || request.batchNumber || request.dispatch?.expiryDate || request.expiryDate)
+            ? `${request.dispatch?.batchNumber || request.batchNumber || '—'} · ${formatDate(request.dispatch?.expiryDate || request.expiryDate)}`
+            : '—',
           <StatusBadge key={`${request._id}-status`} status={request.status}/>,
           <button key={`${request._id}-receive`} type="button" onClick={() => startReceipt(request)} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700"><CheckCircle2 size={14}/>Verify receipt</button>
         ]
@@ -467,7 +500,7 @@ export function WarehouseReceiptsPage() {
       {receiving && <form onSubmit={submitReceipt} className="space-y-4">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div className="flex items-center gap-3"><ProductImage src={receiving.product} alt={requestProductName(receiving)} className="h-12 w-12 shrink-0"/><div><p className="font-semibold text-slate-800">{requestProductName(receiving)}</p><p className="mt-1 text-xs text-slate-500">{receiving.supplier?.companyName || receiving.supplier?.name} · {receiving.warehouse?.name}</p></div></div>
-          <dl className="mt-4 grid grid-cols-2 gap-3"><Detail label="Dispatch quantity" value={receiving.dispatch?.quantity}/><Detail label="Tracking number" value={receiving.dispatch?.trackingNumber}/>{receiving.batchNumber && <Detail label="Batch / expiry" value={`${receiving.batchNumber} · ${formatDate(receiving.expiryDate)}`}/>}</dl>
+          <dl className="mt-4 grid grid-cols-2 gap-3"><Detail label="Dispatch quantity" value={receiving.dispatch?.quantity}/><Detail label="Tracking number" value={receiving.dispatch?.trackingNumber}/>{(receiving.dispatch?.batchNumber || receiving.batchNumber) && <Detail label="Batch / expiry" value={`${receiving.dispatch?.batchNumber || receiving.batchNumber} · ${formatDate(receiving.dispatch?.expiryDate || receiving.expiryDate)}`}/>}</dl>
         </div>
         <Field label="Actual quantity received" type="number" min="1" step="1" value={form.receivedQuantity} onChange={event => setForm(current => ({ ...current, receivedQuantity: event.target.value }))} required/>
         <Field label="Receipt notes / discrepancy" textarea maxLength="1000" value={form.receiptNotes} onChange={event => setForm(current => ({ ...current, receiptNotes: event.target.value }))} placeholder="Record damaged, missing, or excess units and other checks"/>
@@ -480,12 +513,12 @@ export function WarehouseReceiptsPage() {
 
 export function SupplierProductsPage() {
   const { requests, loading, error, load } = useSupplyRequests();
-  const products = requests.filter(request => request.status === 'Completed');
+  const products = requests.filter(request => ['Received', 'Completed'].includes(request.status));
   return <div>
-    <PageTitle title="Supplied products" description="Products and quantities verified by warehouse teams from your completed deliveries." action={<Link to="/supplier/history" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={16}/>Supply history</Link>}/>
+    <PageTitle title="Supplied products" description="Products and quantities verified by warehouse teams from your received deliveries." action={<Link to="/supplier/history" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={16}/>Supply history</Link>}/>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
       ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
-      : <DataTable columns={['Product', 'SKU', 'Category', 'Quantity supplied', 'Warehouse', 'Batch', 'Supply date', 'Status']} empty="Completed, warehouse-verified products will appear here." rows={products.map(request => ({
+      : <DataTable columns={['Product', 'SKU', 'Category', 'Quantity supplied', 'Warehouse', 'Batch', 'Supply date', 'Status']} empty="Received, warehouse-verified products will appear here." rows={products.map(request => ({
         id: request._id,
         cells: [
           <div className="flex min-w-40 items-center gap-2" key={`${request._id}-product`}><ProductImage src={request.product} alt={requestProductName(request)} className="h-10 w-10 shrink-0"/><span className="font-semibold text-slate-800">{requestProductName(request)}</span></div>,
@@ -493,7 +526,7 @@ export function SupplierProductsPage() {
           request.product?.category || request.proposedProduct?.category || '—',
           request.receipt?.quantity || (request.legacyReceipt ? request.quantity : '—'),
           request.warehouse?.name || '—',
-          request.batchNumber || '—',
+          request.dispatch?.batchNumber || request.batchNumber || '—',
           formatDate(request.receipt?.receivedAt || (request.legacyReceipt ? request.updatedAt : null)),
           <StatusBadge key={`${request._id}-status`} status={request.status}/>
         ]

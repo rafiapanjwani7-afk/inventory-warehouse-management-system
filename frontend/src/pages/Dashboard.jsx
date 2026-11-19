@@ -64,7 +64,7 @@ function TableRow({ children }) {
 }
 
 function StatusBadge({ status }) {
-  const tone = status === 'Completed' || status === 'Approved'
+  const tone = status === 'Received' || status === 'Completed' || status === 'Approved'
     ? 'bg-emerald-100 text-emerald-700'
     : status === 'Rejected' || status === 'Cancelled'
       ? 'bg-red-100 text-red-700'
@@ -219,7 +219,7 @@ function WarehouseDashboard({ data, user }) {
 function SupplierDashboard({ data, user }) {
   const chartAccent = 'var(--sf-chart-accent)';
   const secondaryAccent = 'var(--sf-accent)';
-  const statuses = ['Pending', 'Approved', 'In Transit', 'Completed', 'Rejected', 'Cancelled'];
+  const statuses = ['Pending', 'Approved', 'In Transit', 'Received', 'Completed', 'Rejected', 'Cancelled'];
   const requestStatus = data.requestStatus || {};
   const statusChart = statuses.map(status => ({ name: status, count: requestStatus[status] || 0 }));
   const productName = item => item.product?.name || item.proposedProduct?.name || 'Proposed product';

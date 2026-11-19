@@ -9,5 +9,6 @@ const client = new ImageKit({
 
 module.exports = {
   getAuthenticationParameters: (...args) => client.helper.getAuthenticationParameters(...args),
+  getFile: fileId => client.files.get(fileId),
   deleteFile: fileId => client.files.delete(fileId)
 };

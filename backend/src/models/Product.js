@@ -6,8 +6,9 @@ const productSchema = new mongoose.Schema({
   category: { type: String, required: true, trim: true },
   price: { type: Number, required: true, min: 0 },
   lowStockLimit: { type: Number, required: true, min: 0, default: 5 },
-  imageUrl: String,
-  imageFileId: String,
+  trackExpiry: { type: Boolean, default: false },
+  imageUrl: { type: String, trim: true },
+  imageFileId: { type: String, trim: true },
   supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true });

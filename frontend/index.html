@@ -2,9 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <meta name="theme-color" content="#EEF3F6" />
+    <script>
+      try {
+        const theme = localStorage.getItem('stockflow-theme');
+        document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+        document.documentElement.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#141A20' : '#EEF3F6');
+      } catch {
+        document.documentElement.dataset.theme = 'light';
+        document.documentElement.style.colorScheme = 'light';
+      }
+    </script>
+    <title>StockFlow — Inventory Management</title>
   </head>
   <body>
     <div id="root"></div>

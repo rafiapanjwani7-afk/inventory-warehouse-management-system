@@ -6,11 +6,21 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   password: { type: String, required: true, minlength: 6, select: false },
   phone: { type: String, trim: true },
-  role: { type: String, enum: ['admin', 'warehouseManager', 'supplier', 'salesRepresentative'], default: 'salesRepresentative' },
+  role: { type: String, enum: ['superAdmin', 'warehouseManager', 'supplier', 'salesRepresentative'], default: 'salesRepresentative' },
+  isActive: { type: Boolean, default: true },
   assignedWarehouses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' }],
   image: String,
-  imageFileId: String
+  imageFileId: String,
+  companyName: { type: String, trim: true, maxlength: 120 },
+  address: { type: String, trim: true, maxlength: 500 },
+  productCategories: [{ type: String, trim: true, maxlength: 80 }],
+  businessDetails: { type: String, trim: true, maxlength: 2000 }
 }, { timestamps: true });
+
+userSchema.index(
+  { role: 1 },
+  { unique: true, partialFilterExpression: { role: 'superAdmin' }, name: 'unique_super_admin' }
+);
 
 userSchema.pre('save', async function() {
   if (!this.isModified('password')) return;

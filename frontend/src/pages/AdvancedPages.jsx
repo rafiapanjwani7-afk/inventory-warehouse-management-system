@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
+import { AlertTriangle, Camera, Check, FileSpreadsheet, FileText, Search } from 'lucide-react';
+import api from '../services/api';
+import { alert } from '../utils/alerts';
+import ProductImage from '../components/ProductImage';
+import DataTable from '../components/DataTable';
+import Modal from '../components/Modal';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+
+function PageHeader({ title, subtitle, action }) {
+  return <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-[11px] font-bold tracking-[0.16em] text-indigo-600">STOCKFLOW</p><h1 className="text-2xl font-bold tracking-tight text-slate-800 md:text-[28px]">{title}</h1><p className="mt-1.5 text-sm text-slate-500">{subtitle}</p></div>{action}</div>;
+}
+function StatePanel({ loading, error, onRetry, children }) {
+  if (loading) return <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading…</div>;
+  if (error) return <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">{error}{onRetry&&<button onClick={onRetry} className="ml-3 font-semibold underline">Try again</button>}</div>;
+  return children;
+}
+
+export function LowStockPage() {
+  const [alerts,setAlerts]=useState([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [search,setSearch]=useState(''); const [severity,setSeverity]=useState('all'); const {user}=useAuth();
+  const load=useCallback(async()=>{setLoading(true);setError('');try{const {data}=await api.get('/stock-alerts');setAlerts(data)}catch(e){setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
+  useEffect(()=>{load()},[load]);
+  const filtered=alerts.filter(item=>{
+    const text=`${item.product?.name||''} ${item.product?.sku||''} ${item.warehouse?.name||''}`.toLowerCase();
+    return text.includes(search.toLowerCase())&&(severity==='all'||(severity==='critical'?item.currentQuantity===0:item.currentQuantity>0));
+  });
+  return <><PageHeader title="Low stock alerts" subtitle="Active inventory thresholds and replenishment actions"/><div className="mb-4 flex flex-wrap gap-3"><label className="flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Search size={16} className="text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} className="w-56 bg-transparent text-sm outline-none" placeholder="Search product or warehouse"/></label><select value={severity} onChange={e=>setSeverity(e.target.value)} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"><option value="all">All severities</option><option value="critical">Out of stock</option><option value="warning">Below minimum</option></select></div><StatePanel loading={loading} error={error} onRetry={load}><DataTable columns={['Product','SKU','Warehouse','Current','Minimum','Severity','Action']} rows={filtered.map(item=>({id:item._id,cells:[<div key={`${item._id}-product`} className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span>{item.product?.name}</span></div>,item.product?.sku,item.warehouse?.name,item.currentQuantity,item.minimumQuantity,<span key={`${item._id}-severity`} className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.currentQuantity===0?'bg-red-100 text-red-700':'bg-amber-100 text-amber-800'}`}>{item.currentQuantity===0?'Critical':'Warning'}</span>,<Link key={item._id} to={user.role==='superAdmin'?'/admin/stock':'/warehouse/stock'} className="font-medium text-indigo-600">Receive stock</Link>]}))} empty="No active low-stock alerts."/></StatePanel></>;
+}
+
+export function TransfersPage() {
+  const [transfers,setTransfers]=useState([]); const [products,setProducts]=useState([]); const [warehouses,setWarehouses]=useState([]); const [stock,setStock]=useState([]);
+  const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [saving,setSaving]=useState(false);
+  const [form,setForm]=useState({product:'',sourceWarehouse:'',destinationWarehouse:'',quantity:'',referenceNumber:'',note:''});
+  const load=useCallback(async()=>{setLoading(true);setError('');try{const [t,p,w,s]=await Promise.all([api.get('/transfers'),api.get('/products',{params:{limit:100}}),api.get('/warehouses'),api.get('/stock')]);setTransfers(t.data);setProducts(p.data.items);setWarehouses(w.data);setStock(s.data)}catch(e){setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
+  useEffect(()=>{load()},[load]);
+  const available=stock.find(item=>item.product?._id===form.product&&item.warehouse?._id===form.sourceWarehouse)?.quantity||0;
+  const selectedProduct=products.find(item=>item._id===form.product);
+  const create=async event=>{event.preventDefault();setSaving(true);try{await api.post('/transfers',{...form,quantity:Number(form.quantity)});setForm({product:'',sourceWarehouse:'',destinationWarehouse:'',quantity:'',referenceNumber:'',note:''});await load();alert.success('Transfer requested','The transfer is pending dispatch approval.')}catch(e){alert.error('Could not create transfer',e.response?.data?.message||e.message)}finally{setSaving(false)}};
+  const changeStatus=async(transfer,status)=>{const confirmation=await alert.confirm(`${status} transfer?`,`Confirm ${status.toLowerCase()} for transfer ${transfer.referenceNumber||''}.`,{confirmText:status,danger:status==='Cancelled'});if(!confirmation.isConfirmed)return;try{await api.put(`/transfers/${transfer._id}/status`,{status});await load();alert.success(`Transfer ${status.toLowerCase()}`)}catch(e){alert.error('Transfer update failed',e.response?.data?.message||e.message)}};
+  const statusClass=status=>status==='Completed'?'bg-emerald-100 text-emerald-700':status==='Cancelled'?'bg-red-100 text-red-700':status==='In Transit'?'bg-indigo-100 text-indigo-700':'bg-amber-100 text-amber-800';
+  return <><PageHeader title="Stock transfers" subtitle="Move inventory with a traceable dispatch and receipt history"/><div className="mb-6 rounded-xl border border-slate-200 bg-white p-5"><h2 className="mb-4 font-semibold">Request a transfer</h2><form onSubmit={create} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="space-y-2"><select required value={form.product} onChange={e=>setForm({...form,product:e.target.value})} className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3"><option value="">Select product</option>{products.map(item=><option key={item._id} value={item._id}>{item.name} · {item.sku}</option>)}</select>{selectedProduct&&<div className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2"><ProductImage src={selectedProduct} alt={selectedProduct.name} className="h-10 w-10 shrink-0"/><span className="truncate text-xs font-medium text-slate-700">{selectedProduct.name}</span></div>}</div>
+    <select required value={form.sourceWarehouse} onChange={e=>setForm({...form,sourceWarehouse:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">Source warehouse</option>{warehouses.map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select>
+    <select required value={form.destinationWarehouse} onChange={e=>setForm({...form,destinationWarehouse:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">Destination warehouse</option>{warehouses.filter(item=>item._id!==form.sourceWarehouse).map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select>
+    <label className="flex h-10 items-center rounded-lg border border-slate-300 px-3 text-xs text-slate-500">Available at source: <b className="ml-1 text-slate-800">{available}</b></label>
+    <input required type="number" min="1" max={available} value={form.quantity} onChange={e=>setForm({...form,quantity:e.target.value})} placeholder="Transfer quantity" className="h-10 rounded-lg border border-slate-300 px-3"/>
+    <input value={form.referenceNumber} onChange={e=>setForm({...form,referenceNumber:e.target.value})} placeholder="Reference number (optional)" className="h-10 rounded-lg border border-slate-300 px-3"/>
+    <input value={form.note} onChange={e=>setForm({...form,note:e.target.value})} placeholder="Notes (optional)" className="h-10 rounded-lg border border-slate-300 px-3"/>
+    <button disabled={saving} className="h-10 rounded-lg bg-indigo-600 px-4 font-medium text-white disabled:opacity-60">{saving?'Submitting…':'Request transfer'}</button>
+  </form></div><StatePanel loading={loading} error={error} onRetry={load}><DataTable columns={['Reference','Product','Source','Destination','Quantity','Status','Workflow']} rows={transfers.map(item=>({id:item._id,cells:[item.referenceNumber,<div key={`${item._id}-product`} className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span>{item.product?.name}</span></div>,item.sourceWarehouse?.name,item.destinationWarehouse?.name,item.quantity,<span key={`${item._id}-status`} className={`rounded-full px-2.5 py-1 text-xs ${statusClass(item.status)}`}>{item.status}</span>,<div key={item._id} className="flex gap-2">{item.status==='Pending'&&<><button key="dispatch" onClick={()=>changeStatus(item,'In Transit')} className="text-xs font-medium text-indigo-600">Dispatch</button><button key="cancel" onClick={()=>changeStatus(item,'Cancelled')} className="text-xs text-red-600">Cancel</button></>}{item.status==='In Transit'&&<button key="receive" onClick={()=>changeStatus(item,'Completed')} className="text-xs font-medium text-emerald-700">Receive</button>}</div>]}))} empty="No stock transfers yet."/></StatePanel></>;
+}
+
+const reportOptions = [
+  ['inventory','Product inventory'],['low-stock','Low stock'],['stock-in','Stock In'],['stock-out','Stock Out'],['sales-orders','Sales orders'],['transfers','Transfers'],['suppliers','Suppliers']
+];
+export function ReportsPage() {
+  const {user}=useAuth();
+  const {theme}=useTheme();
+  const exportAccent=theme==='dark'?[67,133,146]:[59,123,136];
+  const exportAccentHex=theme==='dark'?'FF438592':'FF3B7B88';
+  const allowed=reportOptions.filter(([type])=>type!=='suppliers'||user.role==='superAdmin');
+  const [type,setType]=useState(user.role==='salesRepresentative'?'sales-orders':'inventory');
+  const [warehouses,setWarehouses]=useState([]); const [categories,setCategories]=useState([]);
+  const [filters,setFilters]=useState({from:'',to:'',warehouse:'',category:''});
+  const [report,setReport]=useState(null); const [loading,setLoading]=useState(false); const [error,setError]=useState('');
+  useEffect(()=>{Promise.all([api.get('/warehouses'),api.get('/products',{params:{limit:100}})]).then(([w,p])=>{setWarehouses(w.data);setCategories([...new Set(p.data.items.map(item=>item.category))])}).catch(e=>alert.error('Could not load report filters',e.response?.data?.message||e.message))},[]);
+  const run=async event=>{event?.preventDefault();setLoading(true);setError('');try{const {data}=await api.get(`/reports/${type}`,{params:Object.fromEntries(Object.entries(filters).filter(([,value])=>value))});setReport(data)}catch(e){setReport(null);setError(e.response?.data?.message||e.message)}finally{setLoading(false)}};
+  const exportPdf=async()=>{if(!report)return;try{const [{jsPDF},{default:autoTable}]=await Promise.all([import('jspdf'),import('jspdf-autotable')]);const doc=new jsPDF({orientation:report.columns.length>6?'landscape':'portrait'});doc.setFontSize(18);doc.text('StockFlow',14,16);doc.setFontSize(12);doc.text(report.title,14,24);doc.setFontSize(9);doc.text(`Generated ${new Date(report.generatedAt).toLocaleString()} · ${report.total} rows`,14,30);autoTable(doc,{head:[report.columns],body:report.rows.map(row=>row.map(value=>value instanceof Date?new Date(value).toLocaleString():String(value??''))),startY:36,styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:exportAccent},didDrawPage:()=>{const page=doc.getNumberOfPages();doc.setFontSize(8);doc.text(`Page ${page}`,doc.internal.pageSize.getWidth()-18,doc.internal.pageSize.getHeight()-8,{align:'right'})}});doc.save(`${type}-report.pdf`)}catch(e){alert.error('PDF export failed',e.message)}};
+  const exportExcel=async()=>{if(!report)return;try{const {default:ExcelJS}=await import('exceljs');const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet(report.title.slice(0,31));sheet.addRow(report.columns);report.rows.forEach(row=>sheet.addRow(row.map(value=>value instanceof Date?new Date(value):value)));sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:exportAccentHex}};sheet.columns=report.columns.map((header,index)=>({header,key:`column${index}`,width:Math.min(32,Math.max(14,String(header).length+4))}));const bytes=await workbook.xlsx.writeBuffer();const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`${type}-report.xlsx`;anchor.click();URL.revokeObjectURL(url)}catch(e){alert.error('Excel export failed',e.message)}};
+  return <><PageHeader title="Reports" subtitle="Export filtered records from authorized live inventory data"/><form onSubmit={run} className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-6">
+    <select value={type} onChange={e=>{setType(e.target.value);setReport(null)}} className="h-10 rounded-lg border border-slate-300 bg-white px-3">{allowed.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+    <input type="date" value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})} className="h-10 rounded-lg border border-slate-300 px-3"/>
+    <input type="date" value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})} className="h-10 rounded-lg border border-slate-300 px-3"/>
+    <select value={filters.warehouse} onChange={e=>setFilters({...filters,warehouse:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">All warehouses</option>{warehouses.map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select>
+    <select value={filters.category} onChange={e=>setFilters({...filters,category:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">All categories</option>{categories.map(item=><option key={item}>{item}</option>)}</select>
+    <button disabled={loading} className="h-10 rounded-lg bg-indigo-600 px-4 font-medium text-white disabled:opacity-60">{loading?'Preparing…':'Generate report'}</button>
+  </form>
+  {error&&<div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+  {report&&<><div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"><div><h2 className="font-semibold">{report.title}</h2><p className="text-sm text-slate-500">{report.total} records · {new Date(report.generatedAt).toLocaleString()}</p></div><div className="flex gap-2"><button onClick={exportPdf} className="flex h-9 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm"><FileText size={16}/>PDF</button><button onClick={exportExcel} className="flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3 text-sm text-white"><FileSpreadsheet size={16}/>Excel</button></div></div><DataTable columns={report.columns} rows={report.rows.map((row,index)=>({id:index,cells:row.map(value=>value instanceof Date?new Date(value).toLocaleString():String(value??''))}))} empty="This report returned no records."/></>}
+  {!report&&!error&&!loading&&<div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">Choose filters and generate a report to view and export live data.</div>}
+  </>;
+}
+
+export function ActivityPage() {
+  const [data,setData]=useState({items:[],total:0,page:1,pages:0}); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [users,setUsers]=useState([]); const [usersError,setUsersError]=useState(''); const [filters,setFilters]=useState({search:'',module:'',user:'',from:'',to:''});
+  const load=useCallback(async(page=1)=>{setLoading(true);setError('');try{const {data:result}=await api.get('/activity',{params:{...filters,page,limit:30}});setData(result)}catch(e){setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[filters]);
+  useEffect(()=>{load()},[load]);
+  useEffect(()=>{api.get('/users').then(({data:result})=>setUsers(result)).catch(e=>setUsersError(e.response?.data?.message||e.message))},[]);
+  return <><PageHeader title="Activity log" subtitle="Read-only audit trail of important operations"/><div className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"><input value={filters.search} onChange={e=>setFilters({...filters,search:e.target.value})} placeholder="Search actions" className="h-10 rounded-lg border border-slate-300 px-3"/><select value={filters.module} onChange={e=>setFilters({...filters,module:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">All modules</option>{['auth','users','products','warehouses','inventory','orders','transfers','expiry','suppliers'].map(item=><option key={item}>{item}</option>)}</select><select value={filters.user} onChange={e=>setFilters({...filters,user:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">All users</option>{users.map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select><input type="date" value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})} className="h-10 rounded-lg border border-slate-300 px-3"/><input type="date" value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})} className="h-10 rounded-lg border border-slate-300 px-3"/></div>{usersError&&<p className="mb-3 text-sm text-amber-700">User filtering is unavailable: {usersError}</p>}<StatePanel loading={loading} error={error} onRetry={()=>load(data.page)}><div className="space-y-3">{data.items.length?data.items.map(item=><article key={item._id} data-animate className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4"><span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600"><Check size={17}/></span><div className="min-w-0 flex-1"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-medium">{item.description}</h2><time className="text-xs text-slate-500">{new Date(item.createdAt).toLocaleString()}</time></div><p className="mt-1 text-xs capitalize text-slate-500">{item.user?.name||'System'} · {item.module} · {item.action}</p></div></article>):<div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">No matching activity found.</div>}</div><div className="mt-4 flex justify-between text-sm"><span>{data.total} entries</span><div className="flex gap-2"><button disabled={data.page<=1} onClick={()=>load(data.page-1)} className="rounded border px-3 py-1 disabled:opacity-40">Previous</button><button disabled={data.page>=data.pages} onClick={()=>load(data.page+1)} className="rounded border px-3 py-1 disabled:opacity-40">Next</button></div></div></StatePanel></>;
+}
+
+export function NotificationsPage() {
+  const [data,setData]=useState({items:[],total:0,unread:0}); const [loading,setLoading]=useState(true); const [error,setError]=useState('');
+  const load=useCallback(async()=>{setLoading(true);setError('');try{const {data:result}=await api.get('/notifications',{params:{limit:100}});setData(result)}catch(e){setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
+  useEffect(()=>{load()},[load]);
+  const markRead=async item=>{try{await api.patch(`/notifications/${item._id}/read`);setData(current=>({...current,items:current.items.map(entry=>entry._id===item._id?{...entry,readAt:new Date().toISOString()}:entry),unread:Math.max(0,current.unread-(item.readAt?0:1))}))}catch(e){alert.error('Could not update notification',e.response?.data?.message||e.message)}};
+  const remove=async item=>{try{await api.delete(`/notifications/${item._id}`);setData(current=>({...current,items:current.items.filter(entry=>entry._id!==item._id),total:current.total-1,unread:Math.max(0,current.unread-(item.readAt?0:1))}))}catch(e){alert.error('Could not delete notification',e.response?.data?.message||e.message)}};
+  const markAll=async()=>{try{await api.patch('/notifications/read-all');setData(current=>({...current,items:current.items.map(item=>({...item,readAt:item.readAt||new Date().toISOString()})),unread:0}))}catch(e){alert.error('Could not update notifications',e.response?.data?.message||e.message)}};
+  return <><PageHeader title="Notifications" subtitle={`${data.unread} unread`} action={<button onClick={markAll} disabled={!data.unread} className="h-9 rounded-lg border border-slate-300 px-3 text-sm disabled:opacity-50">Mark all read</button>}/><StatePanel loading={loading} error={error} onRetry={load}><div className="space-y-3">{data.items.length?data.items.map(item=><article key={item._id} className={`rounded-xl border border-slate-200 bg-white p-4 ${item.readAt?'':'border-l-4 border-l-indigo-500'}`}><div className="flex flex-wrap justify-between gap-3"><div><p className="font-semibold">{item.title}</p><p className="mt-1 text-sm text-slate-600">{item.message}</p><time className="mt-2 block text-xs text-slate-500">{new Date(item.createdAt).toLocaleString()}</time></div><div className="flex items-start gap-2">{!item.readAt&&<button onClick={()=>markRead(item)} className="text-sm text-indigo-600">Mark read</button>}<button onClick={()=>remove(item)} className="text-sm text-red-600">Delete</button></div></div></article>):<div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">No notifications yet.</div>}</div></StatePanel></>;
+}
+
+export function ExpiryPage() {
+  const [summary,setSummary]=useState({expired:[],expiringSoon:[],valid:[],within30:[],within60:[],within90:[],warningDays:30});
+  const [batches,setBatches]=useState([]); const [products,setProducts]=useState([]); const [warehouses,setWarehouses]=useState([]);
+  const [status,setStatus]=useState('all'); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [open,setOpen]=useState(false); const [saving,setSaving]=useState(false);
+  const [productSearch,setProductSearch]=useState(''); const [warehouseSearch,setWarehouseSearch]=useState('');
+  const [form,setForm]=useState({product:'',warehouse:'',batchNumber:'',expiryDate:'',quantity:'',note:''});
+  const [today]=useState(()=>{const date=new Date();date.setHours(0,0,0,0);return date;});
+  const minExpiryDate=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
+  const load=useCallback(async()=>{setLoading(true);setError('');try{const [s,b,p,w]=await Promise.all([api.get('/expiry/summary'),api.get('/expiry/batches'),api.get('/products',{params:{limit:100}}),api.get('/warehouses')]);setSummary(s.data);setBatches(b.data);setProducts(p.data.items.filter(item=>item.trackExpiry));setWarehouses(w.data)}catch(e){setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
+  useEffect(()=>{load()},[load]);
+  const filtered=status==='all'?batches:batches.filter(item=>item.status===status);
+  const selectedProduct=products.find(item=>item._id===form.product);
+  const selectedWarehouse=warehouses.find(item=>item._id===form.warehouse);
+  const filteredProducts=products.filter(item=>`${item.name||''} ${item.sku||''} ${item.category||''}`.toLowerCase().includes(productSearch.trim().toLowerCase()));
+  const filteredWarehouses=warehouses.filter(item=>`${item.name||''} ${item.location||''}`.toLowerCase().includes(warehouseSearch.trim().toLowerCase()));
+  const expiryDays=form.expiryDate?Math.ceil((new Date(`${form.expiryDate}T00:00:00`).getTime()-today.getTime())/86400000):null;
+  const expiryLabel=expiryDays===null?'Select an expiry date':expiryDays===0?'Expires today':expiryDays<=30?'Expiring within 30 days':expiryDays<=60?'Expiring within 60 days':expiryDays<=90?'Expiring within 90 days':'More than 90 days shelf life';
+  const expiryStyle=expiryDays!==null&&expiryDays<=30?'border-amber-200 bg-amber-50 text-amber-800':expiryDays!==null&&expiryDays<=90?'border-slate-200 bg-slate-50 text-slate-700':'border-emerald-200 bg-emerald-50 text-emerald-800';
+  const receive=async event=>{
+    event.preventDefault();
+    const quantity=Number(form.quantity);
+    if(!form.product||!form.warehouse){alert.error('Missing details','Select a tracked product and warehouse.');return;}
+    if(!form.batchNumber.trim()){alert.error('Batch number required','Enter a valid batch or lot number.');return;}
+    if(!form.expiryDate){alert.error('Expiry date required','Enter a valid expiry date.');return;}
+    if(new Date(`${form.expiryDate}T00:00:00`) < new Date(new Date().setHours(0,0,0,0))){alert.error('Invalid expiry date','Expired batches cannot be received.');return;}
+    if(!Number.isInteger(quantity)||quantity<=0){alert.error('Invalid quantity','Quantity must be a positive whole number.');return;}
+    const duplicate=batches.find(item=>String(item.product?._id||item.product)===form.product&&String(item.warehouse?._id||item.warehouse)===form.warehouse&&item.batchNumber===form.batchNumber.trim());
+    if(duplicate){alert.error('Duplicate batch','This batch number already exists for the selected product and warehouse.');return;}
+    const confirmation=await alert.confirm('Receive this batch?','Inventory will be updated for the selected warehouse.',{confirmText:'Receive batch'});
+    if(!confirmation.isConfirmed)return;
+    setSaving(true);
+    try{
+      await api.post('/expiry/batches',{...form,batchNumber:form.batchNumber.trim(),quantity});
+      setOpen(false);setForm({product:'',warehouse:'',batchNumber:'',expiryDate:'',quantity:'',note:''});setProductSearch('');setWarehouseSearch('');
+      await load();alert.success('Expiry batch received');
+    }catch(e){alert.error('Could not receive batch',e.response?.data?.message||e.message)}finally{setSaving(false)};
+  };
+  const badge=state=>state==='Expired'?'bg-red-100 text-red-700':state==='Expiring Soon'?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-700';
+  return <><PageHeader title="Expiry tracking" subtitle={`Expiry warning window: ${summary.warningDays} days`} action={<button onClick={()=>setOpen(true)} className="h-10 rounded-lg bg-indigo-600 px-4 text-white">Receive tracked batch</button>}/>
+    <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="rounded-xl border border-red-200 bg-white p-4"><p className="text-sm text-slate-500">Expired</p><p className="mt-1 text-2xl font-semibold text-red-600">{summary.expiredQuantity||0}</p></div>
+      <div className="rounded-xl border border-amber-200 bg-white p-4"><p className="text-sm text-slate-500">Within 30 days</p><p className="mt-1 text-2xl font-semibold text-amber-600">{summary.within30Quantity||0}</p></div>
+      <div className="rounded-xl border border-amber-200 bg-white p-4"><p className="text-sm text-slate-500">31–60 days</p><p className="mt-1 text-2xl font-semibold text-amber-600">{summary.within60Quantity||0}</p></div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-sm text-slate-500">61–90 days</p><p className="mt-1 text-2xl font-semibold">{summary.within90Quantity||0}</p></div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-sm text-slate-500">Tracked batches</p><p className="mt-1 text-2xl font-semibold">{batches.length}</p></div>
+    </div>
+    <div className="mb-4 flex flex-wrap gap-2">{['all','Expired','Expiring Soon','Valid'].map(value=><button key={value} onClick={()=>setStatus(value)} className={`rounded-full border px-3 py-1.5 text-sm ${status===value?'border-indigo-600 bg-indigo-600 text-white':'border-slate-300 bg-white'}`}>{value==='all'?'All batches':value}</button>)}</div>
+    <StatePanel loading={loading} error={error} onRetry={load}><DataTable columns={['Product','SKU','Warehouse','Batch / Lot','Expiry date','Received','Available','Status']} rows={filtered.map(item=>({id:item._id,cells:[<div key={`${item._id}-product`} className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span>{item.product?.name}</span></div>,item.product?.sku,item.warehouse?.name,item.batchNumber,new Date(item.expiryDate).toLocaleDateString(),item.receivedQuantity??item.quantity,item.availableQuantity??item.quantity,<span key={`${item._id}-status`} className={`rounded-full px-2.5 py-1 text-xs ${badge(item.status)}`}>{item.status}</span>]}))} empty="No expiry-tracked stock batches found."/></StatePanel>
+    <Modal open={open} title="Receive tracked batch" onClose={()=>!saving&&setOpen(false)} className="max-w-3xl">
+      <form onSubmit={receive} className="space-y-5">
+        <div className="grid gap-5 md:grid-cols-2">
+          <div className="space-y-4">
+            <div><h3 className="text-sm font-semibold text-slate-800">Product and warehouse</h3><p className="mt-1 text-xs text-slate-500">Choose where this expiry-tracked stock will be stored.</p></div>
+            <label className="block"><span className="mb-1.5 block text-sm font-medium">Search tracked products</span><span className="relative block"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={productSearch} onChange={event=>setProductSearch(event.target.value)} placeholder="Search name, SKU or category" className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm"/></span></label>
+            <Select label="Expiry-tracked product" value={form.product} onChange={value=>setForm({...form,product:value})} options={[['','Select product'],...filteredProducts.map(item=>[item._id,`${item.name}${item.sku?` · ${item.sku}`:''}`])]}/>
+            {selectedProduct&&<div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3"><ProductImage src={selectedProduct} alt={selectedProduct.name} className="h-12 w-12 shrink-0"/><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-800">{selectedProduct.name}</p><p className="mt-0.5 truncate text-xs text-slate-500">SKU {selectedProduct.sku||'—'} · {selectedProduct.category||'Uncategorized'}</p></div></div>}
+            <label className="block"><span className="mb-1.5 block text-sm font-medium">Search warehouses</span><span className="relative block"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={warehouseSearch} onChange={event=>setWarehouseSearch(event.target.value)} placeholder="Search name or location" className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm"/></span></label>
+            <Select label="Warehouse" value={form.warehouse} onChange={value=>setForm({...form,warehouse:value})} options={[['','Select warehouse'],...filteredWarehouses.map(item=>[item._id,item.name])]}/>
+            {selectedWarehouse&&<div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"><p className="text-sm font-semibold text-slate-800">{selectedWarehouse.name}</p><p className="mt-0.5 text-xs text-slate-500">Location: {selectedWarehouse.location||'Not specified'}</p></div>}
+          </div>
+          <div className="space-y-4">
+            <div><h3 className="text-sm font-semibold text-slate-800">Batch details</h3><p className="mt-1 text-xs text-slate-500">Enter the lot identifier and received quantity.</p></div>
+            <Input label="Batch / lot number" value={form.batchNumber} onChange={value=>setForm({...form,batchNumber:value})} required maxLength={100}/>
+            <Input label="Expiry date" type="date" value={form.expiryDate} onChange={value=>setForm({...form,expiryDate:value})} min={minExpiryDate} required/>
+            {form.expiryDate&&<div className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${expiryStyle}`}><AlertTriangle size={16} className="mt-0.5 shrink-0"/><div><p className="font-semibold">{expiryLabel}</p><p className="mt-1 opacity-80">Remaining shelf life is {expiryDays} day{expiryDays===1?'':'s'}.</p></div></div>}
+            <Input label="Received quantity" type="number" min="1" step="1" value={form.quantity} onChange={value=>setForm({...form,quantity:value})} required/>
+            <Input label="Note (optional)" value={form.note} onChange={value=>setForm({...form,note:value})} maxLength={500}/>
+          </div>
+        </div>
+        <div className="flex flex-col-reverse justify-end gap-2 border-t border-slate-200 pt-4 sm:flex-row">
+          <button type="button" disabled={saving} onClick={()=>setOpen(false)} className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 disabled:opacity-50">Cancel</button>
+          <button type="submit" disabled={saving} className="h-10 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{saving?'Receiving…':'Receive batch'}</button>
+        </div>
+      </form>
+    </Modal>
+  </>;
+}
+
+function Input({label,value,onChange,type='text',...props}) {return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span><input type={type} value={value} onChange={event=>onChange(event.target.value)} className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3" {...props}/></label>}
+function Select({label,value,onChange,options}) {return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span><select value={value} onChange={event=>onChange(event.target.value)} className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3">{options.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
+
+export function ProductLookupPage() {
+  const [sku,setSku]=useState(new URLSearchParams(location.search).get('sku')||'');
+  const [product,setProduct]=useState(null); const [loading,setLoading]=useState(false); const [error,setError]=useState(''); const [scanner,setScanner]=useState(false); const [scannerError,setScannerError]=useState(''); const [scannerLoading,setScannerLoading]=useState(false);
+  const scanRoot=useRef(null);
+  const lookup=useCallback(async value=>{const query=value.trim();if(!query)return;setSku(query);setLoading(true);setError('');try{const {data}=await api.get('/products',{params:{search:query,limit:100}});const found=data.items.find(item=>item.sku.toLowerCase()===query.toLowerCase())||data.items[0];if(!found){setProduct(null);setError('No product matched that SKU or search.');return}const details=await api.get(`/products/${found._id}`);setProduct(details.data)}catch(e){setProduct(null);setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
+  useEffect(()=>{const initial=new URLSearchParams(location.search).get('sku');if(initial)lookup(initial)},[lookup]);
+  useEffect(()=>{
+    if(!scanner||!scanRoot.current)return undefined;
+    let disposed=false;let instance;
+    setScannerError('');setScannerLoading(true);
+    import('html5-qrcode').then(({Html5QrcodeScanner})=>{
+      if(disposed)return;
+      instance=new Html5QrcodeScanner(scanRoot.current.id,{fps:8,qrbox:{width:220,height:220},rememberLastUsedCamera:true},false);
+      instance.render(decodedText=>{setScanner(false);lookup(decodedText)},()=>{});
+    }).catch(error=>setScannerError(error.message||'Could not load the QR scanner.')).finally(()=>{if(!disposed)setScannerLoading(false)});
+    return ()=>{disposed=true;if(instance)instance.clear().catch(error=>console.error('QR scanner cleanup failed:',error));};
+  },[scanner,lookup]);
+  return <><PageHeader title="Product lookup" subtitle="Scan a product QR code or enter its SKU manually"/><form onSubmit={event=>{event.preventDefault();lookup(sku)}} className="mb-5 flex max-w-2xl gap-2"><input autoFocus value={sku} onChange={e=>setSku(e.target.value)} placeholder="Enter SKU or product name" className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3"/><button className="flex h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-white"><Search size={17}/>Search</button><button type="button" onClick={()=>setScanner(value=>!value)} className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Camera size={17}/><span className="hidden sm:inline">{scanner?'Stop':'Scan'}</span></button></form>{scanner&&<div id="stockflow-qr-scanner" ref={scanRoot} className="mb-5 max-w-lg rounded-xl border border-slate-200 bg-white p-4">{scannerLoading&&<p className="text-sm text-slate-500">Loading camera scanner…</p>}{scannerError&&<p className="text-sm text-red-600">{scannerError}</p>}</div>}{error&&<div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}{loading&&<div className="h-40 animate-pulse rounded-xl bg-white"/>}{product&&!loading&&<article className="grid gap-6 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-[minmax(0,1fr)_230px]"><div className="flex flex-col gap-5 sm:flex-row"><ProductImage src={product} alt={product.name} className="w-full shrink-0 sm:w-56"/><div><p className="text-sm font-medium text-indigo-600">{product.category}</p><h2 className="mt-1 text-2xl font-semibold">{product.name}</h2><p className="mt-1 text-sm text-slate-500">SKU: {product.sku}</p><p className="mt-4 text-lg font-semibold">Rs. {Number(product.price).toLocaleString()}</p><p className="mt-3 text-sm text-slate-600">{product.description||'No description provided.'}</p><h3 className="mt-5 font-medium">Warehouse stock</h3>{product.stock?.length?product.stock.map(item=><p key={item._id} className="mt-1 text-sm">{item.warehouse?.name}: <b>{item.quantity}</b></p>):<p className="mt-1 text-sm text-slate-500">No stock recorded.</p>}</div></div><div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4"><QRCodeSVG value={product.sku} size={160} level="M"/><p className="mt-2 text-xs text-slate-500">Scan to identify this SKU</p></div></article>}</>;
+}

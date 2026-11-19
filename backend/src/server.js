@@ -41,6 +41,11 @@ app.use(cors({
   credentials: true
 }));
 app.use(express.json({ limit: '2mb' }));
+app.get('/', (req, res) => res.json({
+  name: 'StockFlow API',
+  status: 'running',
+  health: '/api/health'
+}));
 app.use(async (req, res, next) => {
   if (req.method === 'OPTIONS') return next();
   try {

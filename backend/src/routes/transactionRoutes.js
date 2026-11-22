@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { protect } = require('../middleware/auth');
+const { protect, authorize } = require('../middleware/auth');
 const c = require('../controllers/stockController');
-router.get('/', protect, c.transactions);
+router.get('/', protect, authorize('superAdmin', 'warehouseManager'), c.transactions);
 module.exports = router;

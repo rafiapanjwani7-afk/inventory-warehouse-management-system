@@ -35,7 +35,11 @@ exports.create = async (req, res, next) => {
       return res.status(400).json({ message: 'Product, source, destination, and positive whole-number quantity are required' });
     }
     if (sourceWarehouse === destinationWarehouse) return res.status(400).json({ message: 'Source and destination warehouses must differ' });
-    if (!canAccess(req.user, sourceWarehouse) || !canAccess(req.user, destinationWarehouse)) return res.status(403).json({ message: 'Access denied for one or more warehouses' });
+    // A warehouse manager initiates a transfer from their own warehouse.
+    // The destination manager can receive it independently after dispatch.
+    if (req.user.role === 'warehouseManager' && !canAccess(req.user, sourceWarehouse)) {
+      return res.status(403).json({ message: 'You can only request transfers from your assigned warehouse' });
+    }
     const [item, source, destination, stock] = await Promise.all([
       Product.findById(product),
       require('../models/Warehouse').findById(sourceWarehouse),
@@ -67,14 +71,22 @@ exports.updateStatus = async (req, res, next) => {
     await session.withTransaction(async () => {
       const transfer = await StockTransfer.findById(req.params.id).session(session);
       if (!transfer) throw Object.assign(new Error('Transfer not found'), { statusCode: 404 });
-      if (req.user.role === 'warehouseManager'
-        && (!canAccess(req.user, transfer.sourceWarehouse) || !canAccess(req.user, transfer.destinationWarehouse))) {
-        throw Object.assign(new Error('Access denied for one or more warehouses'), { statusCode: 403 });
+      const { status } = req.body;
+      if (req.user.role === 'warehouseManager') {
+        const canSource = canAccess(req.user, transfer.sourceWarehouse);
+        const canDestination = canAccess(req.user, transfer.destinationWarehouse);
+        const isRequester = transfer.requestedBy.toString() === req.user._id.toString();
+        const allowedTransition =
+          (status === 'In Transit' && canSource) ||
+          (status === 'Completed' && canDestination) ||
+          (status === 'Cancelled' && isRequester);
+        if (!allowedTransition) {
+          throw Object.assign(new Error('Only the source warehouse manager can dispatch, the destination warehouse manager can receive, and the requester can cancel a pending transfer'), { statusCode: 403 });
+        }
       }
 
       const product = await Product.findById(transfer.product).session(session);
       if (!product) throw Object.assign(new Error('Product no longer exists'), { statusCode: 404 });
-      const { status } = req.body;
       if (status === 'Cancelled' && transfer.status === 'Pending') {
         transfer.status = 'Cancelled';
       } else if (status === 'In Transit' && transfer.status === 'Pending') {

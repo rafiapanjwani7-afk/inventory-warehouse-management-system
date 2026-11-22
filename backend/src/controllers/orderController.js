@@ -115,16 +115,46 @@ exports.updateStatus = async (req, res, next) => {
         }
         for (const [key, quantity] of quantities) {
           const [productId, warehouseId] = key.split(':');
-          const stock = await Stock.findOne({ product: productId, warehouse: warehouseId }).session(session);
-          if (!stock || stock.quantity < quantity) throw Object.assign(new Error('Insufficient stock to process order'), { statusCode: 400 });
-          const allocations = await consumeEligibleBatches({ product: productId, warehouse: warehouseId, quantity, session });
-          stock.quantity -= quantity;
-          await stock.save({ session });
+          const allocations = await consumeEligibleBatches({
+  product: productId,
+  warehouse: warehouseId,
+  quantity,
+  session
+});
+
+const updatedStock = await Stock.findOneAndUpdate(
+  {
+    product: productId,
+    warehouse: warehouseId,
+    quantity: { $gte: quantity }
+  },
+  {
+    $inc: { quantity: -quantity }
+  },
+  {
+    new: true,
+    session,
+    runValidators: true
+  }
+);
+
+if (!updatedStock) {
+  throw Object.assign(
+    new Error('Insufficient stock to process order'),
+    { statusCode: 400 }
+  );
+}
+
           await StockTransaction.create([{
             product: productId, warehouse: warehouseId, transactionType: 'stock-out',
             quantity, note: `Sales order ${order.orderNumber}`, batchReference: allocations.map(item => item.batchNumber).join(', '), batchAllocations: allocations, performedBy: req.user._id
           }], { session });
-          await syncStockAlert({ productId, warehouseId, quantity: stock.quantity, session });
+          await syncStockAlert({
+  productId,
+  warehouseId,
+  quantity: updatedStock.quantity,
+  session
+});
         }
       }
       order.status = status;

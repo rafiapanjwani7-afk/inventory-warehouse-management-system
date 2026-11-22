@@ -13,6 +13,9 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useGsapEntrance } from '../hooks/useGsapEntrance';
 import ProductImage from '../components/ProductImage';
+import { getStockStatusClass } from '../utils/stockStatus';
+import Modal from '../components/Modal';
+import { alert } from '../utils/alerts';
 
 const currentDate = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const chartColors = ['var(--sf-accent)', 'var(--sf-chart-accent)', 'var(--sf-accent-secondary)', 'var(--sf-chart-purple)', 'var(--sf-chart-teal)', 'var(--sf-chart-warm)'];
@@ -54,9 +57,56 @@ function TablePanel({ title, subtitle, action, children, empty = 'No records fou
   </section>;
 }
 
-function DataTable({ columns, rows, empty }) {
-  if (!rows.length) return <p className="px-5 py-8 text-center text-sm text-slate-500">{empty}</p>;
-  return <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-slate-100 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr>{columns.map(column => <th key={column} className="whitespace-nowrap px-4 py-3">{column}</th>)}</tr></thead><tbody className="divide-y divide-slate-200">{rows}</tbody></table></div>;
+function DataTable({ columns, rows = [], empty }) {
+  if (!rows.length) {
+    return (
+      <p className="px-5 py-8 text-center text-sm text-slate-500">
+        {empty || 'No records found.'}
+      </p>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] text-left text-sm">
+        <thead className="bg-slate-100 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <tr>
+            {columns.map((column, index) => (
+              <th
+                key={`${column}-${index}`}
+                className="whitespace-nowrap px-4 py-3"
+              >
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+
+        <tbody className="divide-y divide-slate-200">
+          {rows.map((row, index) => {
+            // Structured rows: { id, cells }
+            if (row && Array.isArray(row.cells)) {
+              return (
+                <TableRow key={row.id || index}>
+                  {row.cells.map((cell, cellIndex) => (
+                    <td
+                      key={cellIndex}
+                      className="px-4 py-3 align-middle"
+                    >
+                      {cell ?? '—'}
+                    </td>
+                  ))}
+                </TableRow>
+              );
+            }
+
+            // Existing JSX TableRow elements remain supported.
+            return row;
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function TableRow({ children }) {
@@ -72,6 +122,158 @@ function StatusBadge({ status }) {
         ? 'bg-indigo-50 text-indigo-600'
         : 'bg-amber-100 text-amber-800';
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{status}</span>;
+}
+
+function StockStatusBadge({ status }) {
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${getStockStatusClass(status)}`}>{status}</span>;
+}
+
+function WarehouseManagerRequests() {
+  const [requests, setRequests] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [managers, setManagers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [details, setDetails] = useState(null);
+  const [approval, setApproval] = useState(null);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async ({ showLoading = true } = {}) => {
+    if (showLoading) {
+      setLoading(true);
+      setError('');
+    }
+    try {
+      const [requestResponse, warehouseResponse, managerResponse] = await Promise.all([
+        api.get('/users/warehouse-manager-requests'),
+        api.get('/warehouses'),
+        api.get('/users/warehouse-managers')
+      ]);
+      if (!Array.isArray(requestResponse.data) || !Array.isArray(warehouseResponse.data) || !Array.isArray(managerResponse.data)) {
+        throw new Error('Unexpected response while loading manager applications.');
+      }
+      setRequests(requestResponse.data);
+      setWarehouses(warehouseResponse.data);
+      setManagers(managerResponse.data);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || requestError.message || 'Could not load manager applications.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load({ showLoading: false }); }, [load]);
+
+  const availableWarehouses = warehouses.filter(warehouse => {
+    const assignedManagerId = warehouse.manager?._id || warehouse.manager;
+    return !assignedManagerId && !managers.some(manager =>
+      manager.assignedWarehouses?.some(assigned => String(assigned._id || assigned) === warehouse._id)
+    );
+  });
+
+  const approve = async event => {
+    event.preventDefault();
+    if (!approval || !warehouseId) return;
+    const warehouse = availableWarehouses.find(item => item._id === warehouseId);
+    if (!warehouse) {
+      alert.error('Warehouse unavailable', 'Refresh the page and choose an available warehouse.');
+      return;
+    }
+    const confirmation = await alert.confirm(
+      'Approve Warehouse Manager?',
+      `Assign ${approval.name} to ${warehouse.name} in ${warehouse.city || warehouse.location}.`,
+      { confirmText: 'Approve and assign' }
+    );
+    if (!confirmation.isConfirmed) return;
+    setSaving(true);
+    try {
+      await api.post(`/users/${approval._id}/approve`, { warehouseId });
+      setApproval(null);
+      setWarehouseId('');
+      await load();
+      alert.success('Manager approved', `${approval.name} can now sign in to the assigned warehouse.`);
+    } catch (requestError) {
+      alert.error('Could not approve manager', requestError.response?.data?.message || requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reject = async manager => {
+    const confirmation = await alert.confirm(
+      'Reject this application?',
+      `${manager.name} will not be able to sign in.`,
+      { confirmText: 'Reject application', danger: true }
+    );
+    if (!confirmation.isConfirmed) return;
+    try {
+      await api.post(`/users/${manager._id}/reject`);
+      await load();
+      alert.success('Application rejected');
+    } catch (requestError) {
+      alert.error('Could not reject application', requestError.response?.data?.message || requestError.message);
+    }
+  };
+
+  const rows = requests.map(manager => ({
+    id: manager._id,
+    cells: [
+      <span key={`${manager._id}-name`} className="font-semibold text-slate-800">{manager.name}</span>,
+      manager.email,
+      manager.phone || '—',
+      manager.city || '—',
+      manager.address || '—',
+      new Date(manager.createdAt).toLocaleDateString(),
+      <span key={`${manager._id}-status`} className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Pending approval</span>,
+      <div key={`${manager._id}-actions`} className="flex flex-wrap gap-3">
+        <button type="button" onClick={() => setDetails(manager)} className="text-sm font-semibold text-indigo-600">View details</button>
+        <button type="button" onClick={() => { setApproval(manager); setWarehouseId(''); }} className="text-sm font-semibold text-emerald-700">Approve</button>
+        <button type="button" onClick={() => reject(manager)} className="text-sm font-semibold text-red-700">Reject</button>
+      </div>
+    ]
+  }));
+
+  return <>
+    <TablePanel
+      title="Warehouse Manager Requests"
+      subtitle="Review applications and assign a warehouse before approval."
+      action={<Link to="/admin/warehouse-managers" className="text-xs font-semibold text-indigo-600 hover:underline">Manage managers</Link>}
+    >
+      {loading
+        ? <p className="px-5 py-8 text-sm text-slate-500">Loading Warehouse Manager requests…</p>
+        : error
+          ? <div role="alert" className="px-5 py-6 text-sm text-red-700">{error}<button type="button" onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+          : <DataTable columns={['Manager','Email','Phone','City','Address','Registered','Status','Actions']} rows={rows} empty="There are no pending Warehouse Manager applications."/>}
+    </TablePanel>
+
+    <Modal open={Boolean(details)} title="Warehouse Manager application" onClose={() => setDetails(null)}>
+      {details && <div className="space-y-3 text-sm">
+        <p><span className="block text-xs text-slate-500">Full name</span><strong>{details.name}</strong></p>
+        <p><span className="block text-xs text-slate-500">Email</span><strong>{details.email}</strong></p>
+        <p><span className="block text-xs text-slate-500">Phone</span><strong>{details.phone || '—'}</strong></p>
+        <p><span className="block text-xs text-slate-500">City</span><strong>{details.city || '—'}</strong></p>
+        <p><span className="block text-xs text-slate-500">Complete address</span><strong>{details.address || '—'}</strong></p>
+        <p><span className="block text-xs text-slate-500">Experience</span><strong>{details.experience || 'Not provided'}</strong></p>
+        <p><span className="block text-xs text-slate-500">Registration date</span><strong>{new Date(details.createdAt).toLocaleString()}</strong></p>
+        <p><span className="block text-xs text-slate-500">Approval status</span><strong>Pending approval</strong></p>
+      </div>}
+    </Modal>
+
+    <Modal open={Boolean(approval)} title="Approve and assign warehouse" onClose={() => setApproval(null)}>
+      {approval && <form onSubmit={approve} className="space-y-4">
+        <p className="text-sm text-slate-600">Choose an available warehouse for {approval.name}. The account activates only after the assignment succeeds.</p>
+        <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Warehouse</span>
+          <select required value={warehouseId} onChange={event => setWarehouseId(event.target.value)} className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm">
+            <option value="">Select a warehouse</option>
+            {availableWarehouses.map(warehouse => <option key={warehouse._id} value={warehouse._id}>{warehouse.name} · {warehouse.city || warehouse.location}</option>)}
+          </select>
+        </label>
+        {!availableWarehouses.length && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No unassigned warehouses are available. Create a warehouse or change an existing manager assignment.</p>}
+        <button type="submit" disabled={saving || !warehouseId} className="h-10 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Approving…' : 'Approve application'}</button>
+      </form>}
+    </Modal>
+  </>;
 }
 
 function DashboardSkeleton() {
@@ -168,9 +370,11 @@ function SuperAdminDashboard({ data, user }) {
       <Stat title="Total warehouses" value={data.warehouses} icon={Warehouse} tone="blue"/>
       <Stat title="Total stock value" value={money(data.stockValue)} icon={Boxes} tone="green"/>
       <Stat title="Low stock items" value={data.lowStockCount} icon={AlertTriangle} tone="red"/>
+      <Stat title="Limited stock items" value={data.limitedStockCount} icon={AlertTriangle} tone="amber"/>
       <Stat title="Pending orders" value={data.pendingOrders} icon={ShoppingCart} tone="amber"/>
       <Stat title="Total suppliers" value={data.suppliers} icon={Truck} tone="purple"/>
     </div>
+    <WarehouseManagerRequests/>
     <div className="grid gap-5 xl:grid-cols-2">
       <ChartPanel title="Stock In vs Stock Out" subtitle="Monthly inventory movement" empty={!data.stockMovement?.length}><ResponsiveContainer width="100%" height="100%"><BarChart data={data.stockMovement} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11 }}/><Tooltip contentStyle={{ backgroundColor: 'var(--sf-surface)', borderColor: 'var(--sf-border)', color: 'var(--sf-text)', borderRadius: 12 }}/><Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 12 }}/><Bar dataKey="stockIn" name="Stock in" fill={chartAccent} radius={[4, 4, 0, 0]}/><Bar dataKey="stockOut" name="Stock out" fill={secondaryAccent} radius={[4, 4, 0, 0]}/></BarChart></ResponsiveContainer></ChartPanel>
       <ChartPanel title="Monthly sales" subtitle="Booked sales by month" empty={!data.monthlySales?.length}><ResponsiveContainer width="100%" height="100%"><LineChart data={data.monthlySales} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11 }}/><Tooltip formatter={value => money(value)} contentStyle={{ backgroundColor: 'var(--sf-surface)', borderColor: 'var(--sf-border)', color: 'var(--sf-text)', borderRadius: 12 }}/><Line type="monotone" dataKey="sales" name="Sales" stroke={chartAccent} strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }}/></LineChart></ResponsiveContainer></ChartPanel>
@@ -182,7 +386,7 @@ function SuperAdminDashboard({ data, user }) {
     <div className="grid gap-5 xl:grid-cols-2">
       <TablePanel title="Recent transactions" subtitle="Latest company stock movements"><DataTable columns={['Product', 'Warehouse', 'Movement']} rows={(data.recentTransactions || []).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><div><p className="font-medium text-slate-800">{item.product?.name || 'Product'}</p><p className="mt-0.5 text-xs text-slate-500">{new Date(item.date).toLocaleString()}</p></div></div></td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${item.transactionType === 'stock-in' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{item.transactionType === 'stock-in' ? '+' : '−'}{item.quantity}</span></td></TableRow>)} empty="No stock transactions recorded yet."/></TablePanel>
       <TablePanel title="Recent orders" subtitle="Latest customer orders" action={<Link to="/admin/orders" className="text-xs font-semibold text-indigo-600 hover:underline">View orders</Link>}><DataTable columns={['Order', 'Customer', 'Status']} rows={(data.recentOrders || []).map(order => <TableRow key={order._id}><td className="px-4 py-3 font-semibold text-slate-800">{order.orderNumber}</td><td className="px-4 py-3 text-slate-600">{order.customerName}</td><td className="px-4 py-3"><StatusBadge status={order.status}/></td></TableRow>)} empty="No recent orders."/></TablePanel>
-      <TablePanel title="Low stock alerts" subtitle="Products requiring replenishment" action={<Link to="/low-stock" className="text-xs font-semibold text-indigo-600 hover:underline">View all</Link>}><DataTable columns={['Product', 'SKU', 'Warehouse', 'Available']} rows={(data.lowStock || []).slice(0, 6).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span className="font-medium text-slate-800">{item.product?.name}</span></div></td><td className="px-4 py-3 text-slate-500">{item.product?.sku}</td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3 font-semibold text-amber-700">{item.quantity} / {item.product?.lowStockLimit}</td></TableRow>)} empty="All tracked stock is above its minimum."/></TablePanel>
+      <TablePanel title="Inventory alerts" subtitle="Products requiring replenishment" action={<Link to="/low-stock" className="text-xs font-semibold text-indigo-600 hover:underline">View all</Link>}><DataTable columns={['Product', 'SKU', 'Warehouse', 'Available', 'Minimum', 'Status']} rows={(data.stockAlerts || []).slice(0, 6).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span className="font-medium text-slate-800">{item.product?.name}</span></div></td><td className="px-4 py-3 text-slate-500">{item.product?.sku}</td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3 font-semibold text-slate-800">{item.availableQuantity}</td><td className="px-4 py-3 text-slate-600">{item.minimumStock}</td><td className="px-4 py-3"><StockStatusBadge status={item.stockStatus}/></td></TableRow>)} empty="No limited, low, or out-of-stock items."/></TablePanel>
       <TablePanel title="Recent activity" subtitle="Latest account activity" action={<Link to="/activity" className="text-xs font-semibold text-indigo-600 hover:underline">View all</Link>}>{data.recentActivity?.length ? <div className="divide-y divide-slate-200">{data.recentActivity.map(item => <div key={item._id} className="px-5 py-3"><p className="text-sm font-medium text-slate-800">{item.description}</p><p className="mt-1 text-xs text-slate-500">{item.user?.name || 'System'} · {new Date(item.createdAt).toLocaleString()}</p></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-slate-500">No recent activity.</p>}</TablePanel>
     </div>
   </div>;
@@ -198,6 +402,7 @@ function WarehouseDashboard({ data, user }) {
       <Stat title="Total products" value={data.products} icon={Package} tone="teal"/>
       <Stat title="Available stock" value={Number(data.availableStock || 0).toLocaleString()} icon={Boxes} tone="green"/>
       <Stat title="Low stock items" value={data.lowStockCount} icon={AlertTriangle} tone="red"/>
+      <Stat title="Limited stock items" value={data.limitedStockCount} icon={AlertTriangle} tone="amber"/>
       <Stat title="Today's stock in" value={Number(data.todayStockIn || 0).toLocaleString()} icon={ArrowDownToLine} tone="blue"/>
       <Stat title="Today's stock out" value={Number(data.todayStockOut || 0).toLocaleString()} icon={ArrowUpFromLine} tone="amber"/>
     </div>
@@ -206,9 +411,10 @@ function WarehouseDashboard({ data, user }) {
       <TablePanel title="Assigned locations" subtitle="Warehouse scope for your account">{assigned.length ? <div className="divide-y divide-slate-200">{assigned.map(item => <div key={item._id} className="flex items-start gap-3 px-5 py-4"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600"><Warehouse size={17}/></span><div><p className="text-sm font-semibold text-slate-800">{item.name}</p><p className="mt-1 text-xs text-slate-500">{item.location}</p></div></div>)}</div> : null}</TablePanel>
     </div>
     <div className="grid gap-5 xl:grid-cols-2">
-      <TablePanel title="Warehouse inventory overview" subtitle="Top stock records from assigned locations" action={<Link to="/warehouse/inventory" className="text-xs font-semibold text-indigo-600 hover:underline">Open inventory</Link>}><DataTable columns={['Product', 'SKU', 'Warehouse', 'Available']} rows={(data.warehouseInventory || []).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span className="font-medium text-slate-800">{item.product?.name || 'Product'}</span></div></td><td className="px-4 py-3 text-slate-500">{item.product?.sku || '—'}</td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3 font-semibold text-slate-800">{Number(item.quantity).toLocaleString()}</td></TableRow>)} empty="No stock is recorded in your assigned locations."/></TablePanel>
+      <TablePanel title="Warehouse inventory overview" subtitle="Top stock records from assigned locations" action={<Link to="/warehouse/inventory" className="text-xs font-semibold text-indigo-600 hover:underline">Open inventory</Link>}><DataTable columns={['Product', 'SKU', 'Warehouse', 'Available', 'Minimum', 'Status']} rows={(data.warehouseInventory || []).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span className="font-medium text-slate-800">{item.product?.name || 'Product'}</span></div></td><td className="px-4 py-3 text-slate-500">{item.product?.sku || '—'}</td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3 font-semibold text-slate-800">{Number(item.availableQuantity).toLocaleString()}</td><td className="px-4 py-3 text-slate-600">{item.minimumStock}</td><td className="px-4 py-3"><StockStatusBadge status={item.stockStatus}/></td></TableRow>)} empty="No stock is recorded in your assigned locations."/></TablePanel>
       <TablePanel title="Recent stock transactions" subtitle="Latest movements at assigned locations"><DataTable columns={['Product', 'Date', 'Type', 'Quantity']} rows={(data.recentTransactions || []).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><div className="font-medium text-slate-800">{item.product?.name || 'Product'}<span className="mt-1 block text-xs text-slate-500">{item.warehouse?.name}</span></div></div></td><td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{new Date(item.date).toLocaleDateString()}</td><td className="px-4 py-3 text-slate-600">{item.transactionType === 'stock-in' ? 'Stock in' : 'Stock out'}</td><td className="px-4 py-3 font-semibold text-slate-800">{item.quantity}</td></TableRow>)} empty="No warehouse transactions yet."/></TablePanel>
     </div>
+    <TablePanel title="Inventory alerts" subtitle="Limited and low stock in assigned warehouses" action={<Link to="/low-stock" className="text-xs font-semibold text-indigo-600 hover:underline">View all</Link>}><DataTable columns={['Product', 'SKU', 'Warehouse', 'Available', 'Minimum', 'Status']} rows={(data.stockAlerts || []).slice(0, 6).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span className="font-medium text-slate-800">{item.product?.name}</span></div></td><td className="px-4 py-3 text-slate-500">{item.product?.sku}</td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3 font-semibold text-slate-800">{item.availableQuantity}</td><td className="px-4 py-3 text-slate-600">{item.minimumStock}</td><td className="px-4 py-3"><StockStatusBadge status={item.stockStatus}/></td></TableRow>)} empty="No limited, low, or out-of-stock items."/></TablePanel>
     <div className="grid gap-5 xl:grid-cols-2">
       <TablePanel title="Pending supply receipts" subtitle="In-transit deliveries awaiting your physical verification" action={<Link to="/warehouse/receipts" className="text-xs font-semibold text-indigo-600 hover:underline">Verify receipts</Link>}><DataTable columns={['Product', 'Supplier', 'Warehouse', 'Dispatched', 'Tracking']} rows={(data.pendingSupplyReceipts || []).map(item => <TableRow key={item._id}><td className="px-4 py-3"><div className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span className="font-medium text-slate-800">{item.product?.name || 'Product'}</span></div></td><td className="px-4 py-3 text-slate-600">{item.supplier?.name || '—'}</td><td className="px-4 py-3 text-slate-600">{item.warehouse?.name || '—'}</td><td className="px-4 py-3 font-semibold text-slate-800">{item.dispatch?.quantity || '—'}</td><td className="px-4 py-3 text-xs text-slate-600">{item.dispatch?.trackingNumber || '—'}</td></TableRow>)} empty="No in-transit supplier deliveries are assigned to your locations."/></TablePanel>
       <section data-animate className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"><div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-800">Expiry alerts</h2><p className="mt-1 text-xs text-slate-500">Tracked batches at assigned locations</p></div><Link to="/expiry" className="text-xs font-semibold text-indigo-600 hover:underline">View batches</Link></div><div className="grid grid-cols-2 gap-3">{[['Expired', expiry.expired, 'red'], ['Within 30 days', expiry.within30, 'amber'], ['31–60 days', expiry.within60, 'amber'], ['61–90 days', expiry.within90, 'blue']].map(([label, value, tone]) => <div key={label} className={`rounded-xl border p-4 ${tone === 'red' ? 'border-red-200 bg-red-50' : tone === 'amber' ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}><p className="text-xs font-medium text-slate-500">{label}</p><p className={`mt-2 text-2xl font-bold ${tone === 'red' ? 'text-red-700' : tone === 'amber' ? 'text-amber-700' : 'text-slate-800'}`}>{value || 0}</p></div>)}</div>{expiry.expiringBatches?.length > 0 && <div className="mt-4 border-t border-slate-200 pt-3">{expiry.expiringBatches.slice(0, 3).map(batch => <p key={batch._id} className="flex justify-between gap-3 py-1.5 text-xs"><span className="truncate font-medium text-slate-700">{batch.product?.name} · {batch.batchNumber}</span><span className="shrink-0 text-amber-700">{new Date(batch.expiryDate).toLocaleDateString()}</span></p>)}</div>}</section>

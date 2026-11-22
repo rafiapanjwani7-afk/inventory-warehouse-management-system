@@ -6,6 +6,7 @@ const Warehouse = require('../models/Warehouse');
 const { syncStockAlert } = require('../services/inventoryAlertService');
 const { consumeEligibleBatches, addBatch, startOfUtcDay } = require('../services/batchService');
 const { recordActivity } = require('../services/activityService');
+const { STOCK_STATUSES, decorateStock } = require('../services/stockStatusService');
 
 const canAccessWarehouse = (req, warehouseId) =>
   req.user.role === 'superAdmin' || req.user.role === 'supplier' ||
@@ -67,11 +68,19 @@ exports.stockOut = async (req, res, next) => {
 
 exports.listStock = async (req, res, next) => {
   try {
+    if (req.user.role === 'supplier') {
+      return res.status(403).json({ message: 'Suppliers cannot access internal warehouse stock records' });
+    }
     const filter = {};
     if (req.query.warehouse) filter.warehouse = req.query.warehouse;
     if (req.query.product) filter.product = req.query.product;
     if (req.user.role === 'warehouseManager') filter.warehouse = { $in: req.user.assignedWarehouses };
-    res.json(await Stock.find(filter).populate('product').populate('warehouse', 'name location'));
+    if (req.query.status && !STOCK_STATUSES.includes(req.query.status)) {
+      return res.status(400).json({ message: 'Invalid stock status filter' });
+    }
+    const stock = await Stock.find(filter).populate('product').populate('warehouse', 'name location');
+    const items = stock.map(decorateStock);
+    res.json(req.query.status ? items.filter(item => item.stockStatus === req.query.status) : items);
   } catch (error) { next(error); }
 };
 
@@ -79,12 +88,15 @@ exports.lowStock = async (req, res, next) => {
   try {
     const filter = req.user.role === 'warehouseManager' ? { warehouse: { $in: req.user.assignedWarehouses } } : {};
     const stock = await Stock.find(filter).populate('product').populate('warehouse', 'name location');
-    res.json(stock.filter(item => item.product && item.quantity <= item.product.lowStockLimit));
+    res.json(stock.map(decorateStock).filter(item => item.stockStatus !== 'In Stock'));
   } catch (error) { next(error); }
 };
 
 exports.transactions = async (req, res, next) => {
   try {
+    if (!['superAdmin', 'warehouseManager'].includes(req.user.role)) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
     const filter = {};
     if (req.query.warehouse) filter.warehouse = req.query.warehouse;
     if (req.query.product) filter.product = req.query.product;

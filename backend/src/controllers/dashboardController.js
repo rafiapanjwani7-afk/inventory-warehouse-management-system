@@ -9,6 +9,7 @@ const InventoryBatch = require('../models/InventoryBatch');
 const ActivityLog = require('../models/ActivityLog');
 const Notification = require('../models/Notification');
 const { startOfUtcDay } = require('../services/batchService');
+const { decorateStock } = require('../services/stockStatusService');
 
 const salesStatuses = ['Processing', 'Completed'];
 
@@ -63,11 +64,15 @@ const getSuperAdminOverview = async () => {
     getMonthlyMovement({}),
     getMonthlySales({})
   ]);
-  const lowStock = stock.filter(item => item.product && item.quantity <= item.product.lowStockLimit);
-  const stockValue = stock.reduce((sum, item) => sum + (item.product ? item.quantity * item.product.price : 0), 0);
+  const inventory = stock.map(decorateStock);
+  const lowStock = inventory.filter(item => item.stockStatus === 'Low Stock');
+  const limitedStock = inventory.filter(item => item.stockStatus === 'Limited Stock');
+  const outOfStock = inventory.filter(item => item.stockStatus === 'Out of Stock');
+  const stockAlerts = inventory.filter(item => item.stockStatus !== 'In Stock');
+  const stockValue = inventory.reduce((sum, item) => sum + (item.product ? item.quantity * item.product.price : 0), 0);
   const warehouseTotals = new Map();
   const categoryTotals = new Map();
-  for (const item of stock) {
+  for (const item of inventory) {
     if (!item.product) continue;
     const warehouseName = item.warehouse?.name || 'Unknown';
     warehouseTotals.set(warehouseName, (warehouseTotals.get(warehouseName) || 0) + item.quantity);
@@ -75,7 +80,8 @@ const getSuperAdminOverview = async () => {
   }
   return {
     role: 'superAdmin', users, products, warehouses, suppliers, orders, pendingOrders, stockValue,
-    lowStockCount: lowStock.length, lowStock, recentOrders, recentTransactions: transactions, recentActivity: activity,
+    lowStockCount: lowStock.length, limitedStockCount: limitedStock.length, outOfStockCount: outOfStock.length,
+    lowStock, limitedStock, stockAlerts, recentOrders, recentTransactions: transactions, recentActivity: activity,
     stockMovement, monthlySales,
     warehouseDistribution: [...warehouseTotals].map(([name, quantity]) => ({ name, quantity })),
     categoryDistribution: [...categoryTotals].map(([name, quantity]) => ({ name, quantity }))
@@ -108,8 +114,12 @@ const getWarehouseManagerOverview = async user => {
       .populate('product', 'name sku imageUrl image').populate('warehouse', 'name').sort({ expiryDate: 1 }).limit(8),
     getMonthlyMovement(warehouseFilter)
   ]);
-  const lowStock = stock.filter(item => item.product && item.quantity <= item.product.lowStockLimit);
-  const productIds = new Set(stock.filter(item => item.product).map(item => item.product._id.toString()));
+  const inventory = stock.map(decorateStock);
+  const lowStock = inventory.filter(item => item.stockStatus === 'Low Stock');
+  const limitedStock = inventory.filter(item => item.stockStatus === 'Limited Stock');
+  const outOfStock = inventory.filter(item => item.stockStatus === 'Out of Stock');
+  const stockAlerts = inventory.filter(item => item.stockStatus !== 'In Stock');
+  const productIds = new Set(inventory.filter(item => item.product).map(item => item.product._id.toString()));
   const dailyTotals = todayMovement.reduce((totals, item) => {
     totals[item._id === 'stock-in' ? 'stockIn' : 'stockOut'] = item.quantity;
     return totals;
@@ -118,13 +128,17 @@ const getWarehouseManagerOverview = async user => {
     role: 'warehouseManager',
     assignedWarehouses,
     products: productIds.size,
-    availableStock: stock.reduce((total, item) => total + item.quantity, 0),
+    availableStock: inventory.reduce((total, item) => total + item.quantity, 0),
     lowStockCount: lowStock.length,
+    limitedStockCount: limitedStock.length,
+    outOfStockCount: outOfStock.length,
     todayStockIn: dailyTotals.stockIn,
     todayStockOut: dailyTotals.stockOut,
     stockMovement,
-    warehouseInventory: stock.slice(0, 8),
+    warehouseInventory: inventory.slice(0, 8),
     lowStock,
+    limitedStock,
+    stockAlerts,
     recentTransactions,
     pendingSupplyReceipts,
     expiryAlerts: { expired: expiredBatches, within30: expiringWithin30, within60: expiringWithin60, within90: expiringWithin90, expiringBatches }

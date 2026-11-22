@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#EEF3F6" />
+    <meta name="theme-color" content="#FAF7F5" />
     <script>
       try {
         const theme = localStorage.getItem('stockflow-theme');
         document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
         document.documentElement.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
-        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#141A20' : '#EEF3F6');
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#14100F' : '#FAF7F5');
       } catch {
         document.documentElement.dataset.theme = 'light';
         document.documentElement.style.colorScheme = 'light';

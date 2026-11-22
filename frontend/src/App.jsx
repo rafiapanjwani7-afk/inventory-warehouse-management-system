@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import Layout from './components/Layout';
@@ -10,6 +10,7 @@ import { useGsapDropdown } from './hooks/useGsapDropdown';
 import api from './services/api';
 import { alert } from './utils/alerts';
 import uploadImage from './utils/uploadImage';
+import { getStockStatus, getStockStatusClass, STOCK_STATUSES } from './utils/stockStatus';
 import { ArrowRight, Boxes, Eye, EyeOff, Filter, MoreHorizontal, Moon, PackageCheck, Plus, Search, ShieldCheck, Sun, Trash2, Truck, Warehouse } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -21,6 +22,9 @@ const ActivityPage = lazy(() => import('./pages/AdvancedPages').then(module => (
 const NotificationsPage = lazy(() => import('./pages/AdvancedPages').then(module => ({ default: module.NotificationsPage })));
 const ExpiryPage = lazy(() => import('./pages/AdvancedPages').then(module => ({ default: module.ExpiryPage })));
 const ProductLookupPage = lazy(() => import('./pages/AdvancedPages').then(module => ({ default: module.ProductLookupPage })));
+const PurchaseOrdersPage = lazy(() => import('./pages/OperationsPages').then(module => ({ default: module.PurchaseOrdersPage })));
+const StockAuditsPage = lazy(() => import('./pages/OperationsPages').then(module => ({ default: module.StockAuditsPage })));
+const DemandForecastPage = lazy(() => import('./pages/OperationsPages').then(module => ({ default: module.DemandForecastPage })));
 const ProfilePage = lazy(() => import('./pages/AccountPages').then(module => ({ default: module.ProfilePage })));
 const AccountSettingsPage = lazy(() => import('./pages/AccountPages').then(module => ({ default: module.AccountSettingsPage })));
 const ChangePasswordPage = lazy(() => import('./pages/AccountPages').then(module => ({ default: module.ChangePasswordPage })));
@@ -31,6 +35,7 @@ const SupplierProductsPage = lazy(() => import('./pages/SupplierPages').then(mod
 const SupplierHistoryPage = lazy(() => import('./pages/SupplierPages').then(module => ({ default: module.SupplierHistoryPage })));
 const SupplierProfilePage = lazy(() => import('./pages/SupplierPages').then(module => ({ default: module.SupplierProfilePage })));
 const WarehouseReceiptsPage = lazy(() => import('./pages/SupplierPages').then(module => ({ default: module.WarehouseReceiptsPage })));
+const WarehouseManagersPage = lazy(() => import('./pages/WarehouseManagersPage'));
 const PRODUCT_PAGE_SIZE = 10;
 
 function Protected({ children, roles }) {
@@ -44,7 +49,7 @@ function Protected({ children, roles }) {
 }
 
 function AuthPage({ register = false }) {
-  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', confirmPassword: '', role: 'salesRepresentative' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', confirmPassword: '', role: 'salesRepresentative', city: '', address: '', experience: '' });
   const [submitting, setSubmitting] = useState(false);
   const [showPassword,setShowPassword]=useState(false);
   const [showConfirmation,setShowConfirmation]=useState(false);
@@ -61,8 +66,13 @@ function AuthPage({ register = false }) {
     try {
       const path = register ? '/auth/register' : '/auth/login';
       const { data } = await api.post(path, form);
+      if (register && form.role === 'warehouseManager') {
+        await alert.success('Application submitted', data.message || 'Your Warehouse Manager application has been submitted. Please wait for Super Admin approval.');
+        navigate('/login');
+        return;
+      }
       if (register && !['supplier', 'salesRepresentative'].includes(data.user.role)) {
-        alert.error('Registration rejected', 'Only Supplier and Sales Representative accounts can register publicly.');
+        alert.error('Registration rejected', 'Public registration does not allow Super Admin accounts.');
         return;
       }
       login(data.token, data.user);
@@ -116,11 +126,14 @@ function AuthPage({ register = false }) {
           </div>
           {register&&<Input label="Full name" value={form.name} onChange={v=>setForm({...form,name:v})} autoComplete="name" required maxLength={100}/>}
           <Input label="Email address" type="email" value={form.email} onChange={v=>setForm({...form,email:v})} autoComplete="email" required/>
+          {register&&<Select label="Account type" value={form.role} onChange={v=>setForm({...form,role:v})} options={[['supplier','Supplier'],['salesRepresentative','Sales Representative'],['warehouseManager','Warehouse Manager']]}/>}
+          {register&&form.role==='warehouseManager'&&<Input label="City" value={form.city} onChange={v=>setForm({...form,city:v})} autoComplete="address-level2" required maxLength={100}/>}
+          {register&&form.role==='warehouseManager'&&<label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Complete address</span><textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address" rows="3" maxLength={500} required className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100/70"/></label>}
+          {register&&form.role==='warehouseManager'&&<Input label="Experience (optional)" value={form.experience} onChange={v=>setForm({...form,experience:v})} maxLength={1000}/>}
           {register&&<Input label="Phone number" type="tel" value={form.phone} onChange={v=>setForm({...form,phone:v})} autoComplete="tel" required maxLength={32}/>}
           <label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Password</span><span className="relative block"><input type={showPassword?'text':'password'} value={form.password} onChange={e=>setForm({...form,password:e.target.value})} autoComplete={register?'new-password':'current-password'} minLength={register?6:undefined} required className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 pr-12 text-sm outline-none transition focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100/70"/><button type="button" aria-label={showPassword?'Hide password':'Show password'} onClick={()=>setShowPassword(value=>!value)} className="absolute inset-y-0 right-0 grid w-11 place-items-center text-slate-500 hover:text-slate-800">{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></span></label>
           {register&&<div className="space-y-2"><div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">Password strength</span><span className="text-xs font-semibold text-slate-600">{strengthLabels[passwordStrength]}</span></div><div className="grid grid-cols-4 gap-1"><span className={`h-1 rounded-full ${passwordStrength>=1?'bg-emerald-500':'bg-slate-200'}`}/><span className={`h-1 rounded-full ${passwordStrength>=2?'bg-emerald-500':'bg-slate-200'}`}/><span className={`h-1 rounded-full ${passwordStrength>=3?'bg-emerald-500':'bg-slate-200'}`}/><span className={`h-1 rounded-full ${passwordStrength>=4?'bg-emerald-500':'bg-slate-200'}`}/></div></div>}
           {register&&<label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Confirm password</span><span className="relative block"><input type={showConfirmation?'text':'password'} value={form.confirmPassword} onChange={e=>setForm({...form,confirmPassword:e.target.value})} autoComplete="new-password" minLength={6} required className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 pr-12 text-sm outline-none transition focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100/70"/><button type="button" aria-label={showConfirmation?'Hide confirmation password':'Show confirmation password'} onClick={()=>setShowConfirmation(value=>!value)} className="absolute inset-y-0 right-0 grid w-11 place-items-center text-slate-500 hover:text-slate-800">{showConfirmation?<EyeOff size={17}/>:<Eye size={17}/>}</button></span></label>}
-          {register&&<Select label="Account type" value={form.role} onChange={v=>setForm({...form,role:v})} options={[['salesRepresentative','Sales Representative'],['supplier','Supplier']]}/>}
           <button disabled={submitting} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 font-semibold text-white shadow-sm transition-all hover:bg-indigo-700 hover:shadow-md disabled:cursor-wait disabled:opacity-60">{submitting?<><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"/>{register?'Creating account…':'Signing in…'}</>:<>{register?'Create account':'Sign in'}<ArrowRight size={17}/></>}</button>
           <p className="text-center text-sm text-slate-500">{register?'Already have an account?':'New to StockFlow?'} <button type="button" onClick={()=>navigate(register?'/login':'/register')} className="font-semibold text-indigo-600 hover:underline">{register?'Sign in':'Create account'}</button></p>
           <p className="flex items-center justify-center gap-1.5 border-t border-slate-100 pt-4 text-xs text-slate-500"><ShieldCheck size={14} className="text-emerald-600"/>Your account details are protected.</p>
@@ -165,7 +178,6 @@ function ProductActions({ productName, onDetails, onDelete, deleting, canDelete 
 
 function AdminUsers() {
   const [users,setUsers]=useState([]);
-  const [warehouses,setWarehouses]=useState([]);
   const [open,setOpen]=useState(false);
   const [editOpen,setEditOpen]=useState(false);
   const [editing,setEditing]=useState(null);
@@ -175,7 +187,7 @@ function AdminUsers() {
   const [deletingId,setDeletingId]=useState('');
   const [search,setSearch]=useState('');
   const [roleFilter,setRoleFilter]=useState('');
-  const [form,setForm]=useState({name:'',email:'',password:'',phone:'',role:'salesRepresentative',assignedWarehouses:[]});
+  const [form,setForm]=useState({name:'',email:'',password:'',phone:'',role:'salesRepresentative'});
 
   const load=async()=>{
     setLoading(true);
@@ -190,7 +202,7 @@ function AdminUsers() {
       setLoading(false);
     }
   };
-  useEffect(()=>{ load(); api.get('/warehouses').then(({data})=>setWarehouses(data)).catch(requestError=>alert.error('Could not load warehouses',requestError.response?.data?.message||requestError.message)); },[]);
+  useEffect(()=>{ load(); },[]);
 
   const submit=async e=>{
     e.preventDefault();
@@ -198,7 +210,7 @@ function AdminUsers() {
     try {
       await api.post('/users',form);
       setOpen(false);
-      setForm({name:'',email:'',password:'',phone:'',role:'salesRepresentative',assignedWarehouses:[]});
+      setForm({name:'',email:'',password:'',phone:'',role:'salesRepresentative'});
       await load();
       alert.success('User created');
     } catch(requestError) {
@@ -224,7 +236,7 @@ function AdminUsers() {
   };
 
   const startEdit = user => {
-    setEditing({ _id:user._id, name:user.name, email:user.email, phone:user.phone || '', role:user.role, assignedWarehouses:(user.assignedWarehouses||[]).map(item=>item._id || item), isActive:user.isActive !== false, password:'' });
+    setEditing({ _id:user._id, name:user.name, email:user.email, phone:user.phone || '', role:user.role, isActive:user.isActive !== false, password:'' });
     setEditOpen(true);
   };
 
@@ -237,7 +249,6 @@ function AdminUsers() {
         email: editing.email.trim(),
         phone: editing.phone.trim(),
         role: editing.role,
-        assignedWarehouses: editing.assignedWarehouses,
         isActive: editing.isActive
       };
       if (editing.password) payload.password = editing.password;
@@ -288,17 +299,18 @@ function AdminUsers() {
       : <Table columns={['Name','Email','Role','Warehouses','Phone','Status','']} rows={visibleUsers.map(user=>({cells:[
         user.name,user.email,({superAdmin:'Super Admin',warehouseManager:'Warehouse Manager',supplier:'Supplier',salesRepresentative:'Sales Representative'})[user.role]||user.role,
         user.assignedWarehouses?.map(warehouse=>warehouse.name).join(', ')||'-',user.phone||'-',
-        <span key={`${user._id}-status`} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.isActive===false?'bg-red-100 text-red-700':'bg-emerald-100 text-emerald-700'}`}>{user.isActive===false?'Inactive':'Active'}</span>,
+        <span key={`${user._id}-status`} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.applicationStatus==='pending'?'bg-amber-100 text-amber-800':user.applicationStatus==='rejected'||user.isActive===false?'bg-red-100 text-red-700':user.role==='warehouseManager'&&!user.assignedWarehouses?.length?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-700'}`}>{user.applicationStatus==='pending'?'Pending approval':user.applicationStatus==='rejected'?'Rejected':user.isActive===false?'Inactive':user.role==='warehouseManager'&&!user.assignedWarehouses?.length?'Unassigned':'Active'}</span>,
         <div key={`${user._id}-actions`} className="flex justify-end gap-2">
           {user.role==='superAdmin'?<span className="text-xs text-slate-500">Protected</span>:<>
-            <button onClick={()=>startEdit(user)} className="text-sm font-semibold text-indigo-600">Edit</button>
-            <button onClick={()=>toggleActive(user)} className="text-sm font-semibold text-amber-700">{user.isActive===false?'Activate':'Deactivate'}</button>
+            {user.role==='warehouseManager'
+              ? <Link to="/admin/warehouse-managers" className="text-sm font-semibold text-indigo-600">Manage</Link>
+              : <><button onClick={()=>startEdit(user)} className="text-sm font-semibold text-indigo-600">Edit</button><button onClick={()=>toggleActive(user)} className="text-sm font-semibold text-amber-700">{user.isActive===false?'Activate':'Deactivate'}</button></>}
             <button onClick={()=>remove(user._id)} disabled={deletingId===user._id} title="Delete user" className="text-red-600 disabled:opacity-50"><Trash2 size={16}/></button>
           </>}
         </div>
       ]}))} empty="No matching users."/>}
-    <Modal open={open} title="Create user" onClose={()=>setOpen(false)}><form onSubmit={submit} className="space-y-3"><Input label="Name" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Input label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})} required/><Input label="Password" type="password" value={form.password} onChange={v=>setForm({...form,password:v})} minLength={6} required/><Input label="Phone" value={form.phone} onChange={v=>setForm({...form,phone:v})}/><Select label="Role" value={form.role} onChange={v=>setForm({...form,role:v})} options={[['warehouseManager','Warehouse Manager'],['supplier','Supplier'],['salesRepresentative','Sales Representative']]}/>{form.role==='warehouseManager'&&<label className="block"><span className="mb-1.5 block text-sm font-medium">Assigned warehouses</span><select multiple value={form.assignedWarehouses} onChange={event=>setForm({...form,assignedWarehouses:Array.from(event.target.selectedOptions,option=>option.value)})} className="min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">{warehouses.map(warehouse=><option key={warehouse._id} value={warehouse._id}>{warehouse.name}</option>)}</select></label>}<button disabled={saving} className="w-full h-10 rounded-lg bg-emerald-600 text-white disabled:opacity-60">{saving?'Creating…':'Create user'}</button></form></Modal>
-    <Modal open={editOpen} title="Edit user" onClose={()=>setEditOpen(false)}>{editing&&<form onSubmit={updateUser} className="space-y-3"><Input label="Name" value={editing.name} onChange={v=>setEditing({...editing,name:v})} required/><Input label="Email" type="email" value={editing.email} onChange={v=>setEditing({...editing,email:v})} required/><Input label="Phone" value={editing.phone} onChange={v=>setEditing({...editing,phone:v})}/><Select label="Role" value={editing.role} onChange={v=>setEditing({...editing,role:v,assignedWarehouses:v==='warehouseManager'?editing.assignedWarehouses:[]})} options={[['warehouseManager','Warehouse Manager'],['supplier','Supplier'],['salesRepresentative','Sales Representative']]}/>{editing.role==='warehouseManager'&&<label className="block"><span className="mb-1.5 block text-sm font-medium">Assigned warehouses</span><select multiple value={editing.assignedWarehouses} onChange={event=>setEditing({...editing,assignedWarehouses:Array.from(event.target.selectedOptions,option=>option.value)})} className="min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">{warehouses.map(warehouse=><option key={warehouse._id} value={warehouse._id}>{warehouse.name}</option>)}</select></label>}<Input label="Reset password (optional)" type="password" value={editing.password} onChange={v=>setEditing({...editing,password:v})} minLength={6}/><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.isActive} onChange={event=>setEditing({...editing,isActive:event.target.checked})}/>Account active</label><button disabled={saving} className="w-full h-10 rounded-lg bg-emerald-600 text-white disabled:opacity-60">{saving?'Saving…':'Save changes'}</button></form>}</Modal>
+    <Modal open={open} title="Create user" onClose={()=>setOpen(false)}><form onSubmit={submit} className="space-y-3"><Input label="Name" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Input label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})} required/><Input label="Password" type="password" value={form.password} onChange={v=>setForm({...form,password:v})} minLength={6} required/><Input label="Phone" value={form.phone} onChange={v=>setForm({...form,phone:v})}/><Select label="Role" value={form.role} onChange={v=>setForm({...form,role:v})} options={ [['supplier','Supplier'],['salesRepresentative','Sales Representative']]}/><button disabled={saving} className="w-full h-10 rounded-lg bg-emerald-600 text-white disabled:opacity-60">{saving?'Creating…':'Create user'}</button></form></Modal>
+    <Modal open={editOpen} title="Edit user" onClose={()=>setEditOpen(false)}>{editing&&<form onSubmit={updateUser} className="space-y-3"><Input label="Name" value={editing.name} onChange={v=>setEditing({...editing,name:v})} required/><Input label="Email" type="email" value={editing.email} onChange={v=>setEditing({...editing,email:v})} required/><Input label="Phone" value={editing.phone} onChange={v=>setEditing({...editing,phone:v})}/><Select label="Role" value={editing.role} onChange={v=>setEditing({...editing,role:v})} options={ [['supplier','Supplier'],['salesRepresentative','Sales Representative']]}/><Input label="Reset password (optional)" type="password" value={editing.password} onChange={v=>setEditing({...editing,password:v})} minLength={6}/><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.isActive} onChange={event=>setEditing({...editing,isActive:event.target.checked})}/>Account active</label><button disabled={saving} className="w-full h-10 rounded-lg bg-emerald-600 text-white disabled:opacity-60">{saving?'Saving…':'Save changes'}</button></form>}</Modal>
   </>;
 }
 
@@ -361,7 +373,7 @@ function AdminProducts() {
     e.preventDefault();
     try {
       const image=await uploadImage(file);
-      const payload={...form,price:Number(form.price),lowStockLimit:Number(form.lowStockLimit),supplier:form.supplier||undefined,...(image||{})};
+      const payload={...form,price:Number(form.price),minimumStock:Number(form.lowStockLimit),supplier:form.supplier||undefined,...(image||{})};
       const {data}=await api.post('/products',payload);
       setItems(current=>[data,...current]);
       setOpen(false);
@@ -397,18 +409,25 @@ function AdminProducts() {
   const stockTotals=new Map();
   stock.forEach(item=>{
     const productId=item.product?._id||item.product;
-    stockTotals.set(String(productId),(stockTotals.get(String(productId))||0)+Number(item.quantity||0));
+    const total=stockTotals.get(String(productId))||{quantity:0,limitedStockThreshold:0};
+    total.quantity+=Number(item.quantity||0);
+    total.limitedStockThreshold=Math.max(total.limitedStockThreshold,Number(item.limitedStockThreshold??0));
+    stockTotals.set(String(productId),total);
   });
   const rows=items.map(product=>{
-    const quantity=stockTotals.get(String(product._id))||0;
-    const status=stockError?'Unavailable':stockLoading?'Loading':quantity===0?'Out of stock':quantity<=Number(product.lowStockLimit)?'Low stock':'In stock';
-    const statusTone=status==='Out of stock'?'bg-red-100 text-red-700':status==='Low stock'?'bg-amber-100 text-amber-800':status==='In stock'?'bg-emerald-100 text-emerald-700':'bg-slate-100 text-slate-600';
+    const totals=stockTotals.get(String(product._id))||{quantity:0,limitedStockThreshold:0};
+    const quantity=totals.quantity;
+    const minimumStock=Number(product.minimumStock??product.lowStockLimit??5);
+    const status=stockError?'Unavailable':stockLoading?'Loading':getStockStatus(quantity,minimumStock,totals.limitedStockThreshold);
+    const statusTone=stockError||stockLoading?'bg-slate-100 text-slate-600':getStockStatusClass(status);
     return {id:product._id,cells:[
       <ProductImage key={`${product._id}-image`} src={product} alt={product.name} className="h-11 w-11 rounded-xl"/>,
       <div key={`${product._id}-name`} className="min-w-40"><button onClick={()=>showDetails(product._id)} className="text-left font-semibold text-slate-800 hover:text-indigo-600">{product.name}</button><p className="mt-0.5 text-xs text-slate-500">{product.supplier?.name||'No supplier assigned'}</p></div>,
       <span key={`${product._id}-sku`} className="inline-flex rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold tracking-wide text-slate-700">{product.sku}</span>,
       product.category,
       <span key={`${product._id}-price`} className="whitespace-nowrap font-medium text-slate-800">Rs. {Number(product.price).toLocaleString()}</span>,
+      <span key={`${product._id}-available`} className="whitespace-nowrap font-medium text-slate-800">{quantity.toLocaleString()}</span>,
+      <span key={`${product._id}-minimum`} className="whitespace-nowrap text-slate-600">{minimumStock}</span>,
       <span key={`${product._id}-stock`} className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${statusTone}`}>{status}</span>,
       <ProductActions key={`${product._id}-actions`} productName={product.name} onDetails={()=>showDetails(product._id)} onDelete={()=>remove(product._id)} deleting={deletingId===product._id} canDelete={user.role==='superAdmin'}/>
     ]};
@@ -422,29 +441,32 @@ function AdminProducts() {
     </div>
     {loading ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading products…</div>
       : error ? <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700"><p>{error}</p><button onClick={()=>load()} className="mt-3 font-semibold underline">Try again</button></div>
-      : <>{stockError&&<p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Inventory status could not be loaded: {stockError}</p>}<Table columns={['Image','Product','SKU','Category','Price','Stock status','']} rows={rows} page={pagination.page} pages={pagination.pages} total={pagination.total} pageSize={PRODUCT_PAGE_SIZE} onPageChange={page=>setPagination(current=>({...current,page}))} empty="No products match these filters."/></>}
-    <Modal open={open} title="Add product" onClose={()=>setOpen(false)}><form onSubmit={submit} className="grid sm:grid-cols-2 gap-3"><Input label="Name" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Input label="SKU" value={form.sku} onChange={v=>setForm({...form,sku:v})} required/><Input label="Category" value={form.category} onChange={v=>setForm({...form,category:v})} required/><Input label="Price" type="number" min="0" value={form.price} onChange={v=>setForm({...form,price:v})} required/><Input label="Low stock limit" type="number" min="0" value={form.lowStockLimit} onChange={v=>setForm({...form,lowStockLimit:v})}/>{user.role==='superAdmin'&&<Select label="Supplier" value={form.supplier} onChange={v=>setForm({...form,supplier:v})} options={[['','No supplier'],...suppliers.map(s=>[s._id,s.name])]}/>}<label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackExpiry} onChange={e=>setForm({...form,trackExpiry:e.target.checked})}/>Track stock by expiry batch</label><label className="sm:col-span-2 block"><span className="block text-sm mb-1.5">Product image</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files[0]||null)} className="w-full text-sm"/>{file&&<ProductImage src={filePreview} alt="Selected product preview" className="mt-3 h-24 w-24 rounded-md"/>}</label><button className="sm:col-span-2 h-10 rounded-lg bg-emerald-600 text-white">Create product</button></form></Modal>
+      : <>{stockError&&<p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Inventory status could not be loaded: {stockError}</p>}<Table columns={['Image','Product','SKU','Category','Price','Available quantity','Minimum stock','Stock status','']} rows={rows} page={pagination.page} pages={pagination.pages} total={pagination.total} pageSize={PRODUCT_PAGE_SIZE} onPageChange={page=>setPagination(current=>({...current,page}))} empty="No products match these filters."/></>}
+    <Modal open={open} title="Add product" onClose={()=>setOpen(false)}><form onSubmit={submit} className="grid sm:grid-cols-2 gap-3"><Input label="Name" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Input label="SKU" value={form.sku} onChange={v=>setForm({...form,sku:v})} required/><Input label="Category" value={form.category} onChange={v=>setForm({...form,category:v})} required/><Input label="Price" type="number" min="0" value={form.price} onChange={v=>setForm({...form,price:v})} required/><Input label="Minimum stock" type="number" min="0" value={form.lowStockLimit} onChange={v=>setForm({...form,lowStockLimit:v})}/>{user.role==='superAdmin'&&<Select label="Supplier" value={form.supplier} onChange={v=>setForm({...form,supplier:v})} options={[['','No supplier'],...suppliers.map(s=>[s._id,s.name])]}/>}<label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackExpiry} onChange={e=>setForm({...form,trackExpiry:e.target.checked})}/>Track stock by expiry batch</label><label className="sm:col-span-2 block"><span className="block text-sm mb-1.5">Product image</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files[0]||null)} className="w-full text-sm"/>{file&&<ProductImage src={filePreview} alt="Selected product preview" className="mt-3 h-24 w-24 rounded-md"/>}</label><button className="sm:col-span-2 h-10 rounded-lg bg-emerald-600 text-white">Create product</button></form></Modal>
   </>;
 }
 
 function AdminWarehouses() {
-  const [items,setItems]=useState([]); const [managers,setManagers]=useState([]); const [open,setOpen]=useState(false); const [form,setForm]=useState({name:'',location:'',capacity:'',manager:''});
-  const load=async()=>{const [w,u]=await Promise.all([api.get('/warehouses'),api.get('/users')]);setItems(w.data);setManagers(u.data.filter(x=>x.role==='warehouseManager'))};
+  const [items,setItems]=useState([]); const [open,setOpen]=useState(false); const [form,setForm]=useState({name:'',city:'',address:'',capacity:''});
+  const load=async()=>{const {data}=await api.get('/warehouses');setItems(data)};
   useEffect(()=>{load()},[]);
-  const submit=async e=>{e.preventDefault();try{await api.post('/warehouses',{...form,capacity:Number(form.capacity),manager:form.manager||undefined});setOpen(false);load();alert.success('Warehouse created')}catch(e){alert.error('Could not create warehouse',e.response?.data?.message)}};
-  return <><PageHeader title="Warehouses" subtitle="Locations and manager assignments" action={<button onClick={()=>setOpen(true)} className="h-10 px-4 rounded-lg bg-emerald-600 text-white flex items-center gap-2"><Plus size={17}/>Add warehouse</button>}/><Table columns={['Name','Location','Capacity','Manager']} rows={items.map(w=>({cells:[w.name,w.location,w.capacity,w.manager?.name||'-']}))}/><Modal open={open} title="Add warehouse" onClose={()=>setOpen(false)}><form onSubmit={submit} className="space-y-3"><Input label="Name" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Input label="Location" value={form.location} onChange={v=>setForm({...form,location:v})} required/><Input label="Capacity" type="number" value={form.capacity} onChange={v=>setForm({...form,capacity:v})} required/><Select label="Manager" value={form.manager} onChange={v=>setForm({...form,manager:v})} options={[['','Unassigned'],...managers.map(m=>[m._id,m.name])]}/><button className="w-full h-10 rounded-lg bg-emerald-600 text-white">Create warehouse</button></form></Modal></>;
+  const submit=async e=>{e.preventDefault();try{await api.post('/warehouses',{...form,location:form.address,capacity:Number(form.capacity)});setOpen(false);setForm({name:'',city:'',address:'',capacity:''});await load();alert.success('Warehouse created')}catch(e){alert.error('Could not create warehouse',e.response?.data?.message||e.message)}};
+  return <><PageHeader title="Warehouses" subtitle="City, address, capacity and manager assignments" action={<button onClick={()=>setOpen(true)} className="h-10 px-4 rounded-lg bg-emerald-600 text-white flex items-center gap-2"><Plus size={17}/>Add warehouse</button>}/><Table columns={['Name','City','Address','Capacity','Manager']} rows={items.map(w=>({cells:[w.name,w.city||'—',w.address||w.location,w.capacity,w.manager?.name||'-']}))}/><Modal open={open} title="Add warehouse" onClose={()=>setOpen(false)}><form onSubmit={submit} className="space-y-3"><Input label="Name" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Input label="City" value={form.city} onChange={v=>setForm({...form,city:v})} required maxLength={100}/><label className="block"><span className="mb-1.5 block text-sm font-semibold text-slate-700">Complete address</span><textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})} rows="3" maxLength={500} required className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100/70"/></label><Input label="Capacity" type="number" min="0" value={form.capacity} onChange={v=>setForm({...form,capacity:v})} required/><button className="w-full h-10 rounded-lg bg-emerald-600 text-white">Create warehouse</button></form></Modal></>;
 }
 
 function StockPages({ transactions=false }) {
   const [stock,setStock]=useState([]); const [tx,setTx]=useState([]); const [products,setProducts]=useState([]); const [warehouses,setWarehouses]=useState([]); const [open,setOpen]=useState(''); const [form,setForm]=useState({product:'',warehouse:'',quantity:'',note:'',batchNumber:'',expiryDate:''});
+  const [statusFilter,setStatusFilter]=useState('');
   const load=async()=>{const [s,p,w,t]=await Promise.all([api.get('/stock'),api.get('/products',{params:{limit:100}}),api.get('/warehouses'),api.get('/transactions')]);setStock(s.data);setProducts(p.data.items);setWarehouses(w.data);setTx(t.data)};
   useEffect(()=>{load()},[]);
   const submit=async e=>{e.preventDefault();const receiving=open==='in';const confirmation=await alert.confirm(receiving?'Confirm stock in':'Confirm stock out',`${receiving?'Add':'Remove'} ${form.quantity} units ${receiving?'to':'from'} the selected warehouse?`,{confirmText:receiving?'Add stock':'Remove stock',danger:!receiving});if(!confirmation.isConfirmed)return;try{await api.post(`/stock/${receiving?'in':'out'}`,{...form,quantity:Number(form.quantity)});setOpen('');load();alert.success(receiving?'Stock added successfully':'Stock removed successfully')}catch(e){alert.error('Stock operation failed',e.response?.data?.message||e.message)}};
   if(transactions) return <><PageHeader title="Stock transactions" subtitle="Complete stock movement history"/><Table columns={['Date','Product','Warehouse','Type','Quantity']} rows={tx.map(t=>({cells:[new Date(t.date).toLocaleString(),<div key={`${t._id}-product`} className="flex items-center gap-2"><ProductImage src={typeof t.product==='object'?t.product:null} alt={t.product?.name} className="h-10 w-10 shrink-0"/><span>{t.product?.name||'Product'}</span></div>,t.warehouse?.name,t.transactionType,t.quantity]}))}/></>;
   const selectedProduct=products.find(product=>product._id===form.product);
+  const visibleStock=statusFilter?stock.filter(item=>item.stockStatus===statusFilter):stock;
   return <>
     <PageHeader title="Inventory" subtitle="Live stock by warehouse" action={<div className="flex gap-2"><button onClick={()=>setOpen('in')} className="h-10 px-4 rounded-lg bg-emerald-600 text-white">Stock in</button><button onClick={()=>setOpen('out')} className="h-10 px-4 rounded-lg border border-slate-300">Stock out</button></div>}/>
-    <Table columns={['Image','Product','SKU','Warehouse','Quantity']} rows={stock.map(s=>({cells:[<ProductImage key={`${s._id}-image`} src={s.product} alt={s.product?.name} className="h-11 w-11"/>,s.product?.name,s.product?.sku,s.warehouse?.name,s.quantity]}))}/>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><label className="flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm"><Filter size={15} className="text-slate-500"/><span className="text-slate-500">Stock status</span><select aria-label="Filter inventory by stock status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)} className="bg-transparent pr-5 text-slate-700 outline-none"><option value="">All statuses</option>{STOCK_STATUSES.map(status=><option key={status} value={status}>{status}</option>)}</select></label><p className="text-xs text-slate-500">{visibleStock.length} inventory records</p></div>
+    <Table columns={['Image','Product','SKU','Warehouse','Available quantity','Minimum stock','Limited stock threshold','Stock status']} rows={visibleStock.map(s=>({cells:[<ProductImage key={`${s._id}-image`} src={s.product} alt={s.product?.name} className="h-11 w-11"/>,s.product?.name,s.product?.sku,s.warehouse?.name,s.availableQuantity,s.minimumStock,s.limitedStockThreshold,<span key={`${s._id}-stock-status`} className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${getStockStatusClass(s.stockStatus)}`}>{s.stockStatus}</span>]}))}/>
     <Modal open={!!open} title={open==='in'?'Add received stock':'Remove stock'} onClose={()=>setOpen('')}>
       <form onSubmit={submit} className="space-y-3">
         <Select label="Product" value={form.product} onChange={v=>setForm({...form,product:v})} options={[[ '', 'Select product'],...products.map(p=>[p._id,p.name])]}/>
@@ -638,6 +660,7 @@ export default function App() {
     <Route path="/settings/password" element={<Protected><ChangePasswordPage/></Protected>}/>
     <Route path="/admin" element={<Protected roles={['superAdmin']}><Dashboard/></Protected>}/>
     <Route path="/admin/users" element={<Protected roles={['superAdmin']}><AdminUsers/></Protected>}/>
+    <Route path="/admin/warehouse-managers" element={<Protected roles={['superAdmin']}><WarehouseManagersPage/></Protected>}/>
     <Route path="/admin/products" element={<Protected roles={['superAdmin','warehouseManager']}><AdminProducts/></Protected>}/>
     <Route path="/admin/warehouses" element={<Protected roles={['superAdmin']}><AdminWarehouses/></Protected>}/>
     <Route path="/admin/stock" element={<Protected roles={['superAdmin']}><StockPages/></Protected>}/>
@@ -659,6 +682,9 @@ export default function App() {
     <Route path="/sales/catalog" element={<Protected roles={['salesRepresentative']}><SalesCatalog/></Protected>}/>
     <Route path="/sales/orders/new" element={<Protected roles={['salesRepresentative']}><CreateSalesOrder/></Protected>}/>
     <Route path="/sales/orders" element={<Protected roles={['salesRepresentative']}><OrdersPage/></Protected>}/>
+    <Route path="/purchase-orders" element={<Protected roles={['superAdmin','warehouseManager','supplier']}><PurchaseOrdersPage/></Protected>}/>
+    <Route path="/stock-audits" element={<Protected roles={['superAdmin','warehouseManager']}><StockAuditsPage/></Protected>}/>
+    <Route path="/forecast" element={<Protected roles={['superAdmin','warehouseManager']}><DemandForecastPage/></Protected>}/>
     <Route path="/low-stock" element={<Protected roles={['superAdmin','warehouseManager']}><LowStockPage/></Protected>}/>
     <Route path="/transfers" element={<Protected roles={['superAdmin','warehouseManager']}><TransfersPage/></Protected>}/>
     <Route path="/reports" element={<Protected roles={['superAdmin','warehouseManager','salesRepresentative']}><ReportsPage/></Protected>}/>

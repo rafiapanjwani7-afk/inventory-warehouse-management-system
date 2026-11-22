@@ -9,6 +9,7 @@ import DataTable from '../components/DataTable';
 import Modal from '../components/Modal';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { getStockStatusClass, STOCK_STATUSES } from '../utils/stockStatus';
 
 function PageHeader({ title, subtitle, action }) {
   return <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-[11px] font-bold tracking-[0.16em] text-indigo-600">STOCKFLOW</p><h1 className="text-2xl font-bold tracking-tight text-slate-800 md:text-[28px]">{title}</h1><p className="mt-1.5 text-sm text-slate-500">{subtitle}</p></div>{action}</div>;
@@ -20,14 +21,16 @@ function StatePanel({ loading, error, onRetry, children }) {
 }
 
 export function LowStockPage() {
-  const [alerts,setAlerts]=useState([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [search,setSearch]=useState(''); const [severity,setSeverity]=useState('all'); const {user}=useAuth();
+  const [alerts,setAlerts]=useState([]); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [search,setSearch]=useState(''); const [statusFilter,setStatusFilter]=useState(''); const {user}=useAuth();
   const load=useCallback(async()=>{setLoading(true);setError('');try{const {data}=await api.get('/stock-alerts');setAlerts(data)}catch(e){setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
   useEffect(()=>{load()},[load]);
   const filtered=alerts.filter(item=>{
     const text=`${item.product?.name||''} ${item.product?.sku||''} ${item.warehouse?.name||''}`.toLowerCase();
-    return text.includes(search.toLowerCase())&&(severity==='all'||(severity==='critical'?item.currentQuantity===0:item.currentQuantity>0));
+    return text.includes(search.toLowerCase())&&(!statusFilter||item.stockStatus===statusFilter);
   });
-  return <><PageHeader title="Low stock alerts" subtitle="Active inventory thresholds and replenishment actions"/><div className="mb-4 flex flex-wrap gap-3"><label className="flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Search size={16} className="text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} className="w-56 bg-transparent text-sm outline-none" placeholder="Search product or warehouse"/></label><select value={severity} onChange={e=>setSeverity(e.target.value)} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"><option value="all">All severities</option><option value="critical">Out of stock</option><option value="warning">Below minimum</option></select></div><StatePanel loading={loading} error={error} onRetry={load}><DataTable columns={['Product','SKU','Warehouse','Current','Minimum','Severity','Action']} rows={filtered.map(item=>({id:item._id,cells:[<div key={`${item._id}-product`} className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span>{item.product?.name}</span></div>,item.product?.sku,item.warehouse?.name,item.currentQuantity,item.minimumQuantity,<span key={`${item._id}-severity`} className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.currentQuantity===0?'bg-red-100 text-red-700':'bg-amber-100 text-amber-800'}`}>{item.currentQuantity===0?'Critical':'Warning'}</span>,<Link key={item._id} to={user.role==='superAdmin'?'/admin/stock':'/warehouse/stock'} className="font-medium text-indigo-600">Receive stock</Link>]}))} empty="No active low-stock alerts."/></StatePanel></>;
+  const urgentCount=alerts.filter(item=>item.stockStatus==='Out of Stock'||item.stockStatus==='Low Stock').length;
+  const limitedCount=alerts.filter(item=>item.stockStatus==='Limited Stock').length;
+  return <><PageHeader title="Inventory alerts" subtitle="Live low and limited stock thresholds with replenishment actions" action={<Link to="/purchase-orders" className="inline-flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white">Create purchase order</Link>}/><div className="mb-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs font-medium text-slate-500">Active alerts</p><p className="mt-1 text-2xl font-bold text-slate-800">{alerts.length}</p></div><div className="rounded-xl border border-red-100 bg-red-50 p-4"><p className="text-xs font-medium text-red-700">Urgent / low stock</p><p className="mt-1 text-2xl font-bold text-red-700">{urgentCount}</p></div><div className="rounded-xl border border-amber-100 bg-amber-50 p-4"><p className="text-xs font-medium text-amber-800">Limited stock</p><p className="mt-1 text-2xl font-bold text-amber-800">{limitedCount}</p></div></div><div className="mb-4 flex flex-wrap gap-3"><label className="flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Search size={16} className="text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} className="w-56 bg-transparent text-sm outline-none" placeholder="Search product or warehouse"/></label><select aria-label="Filter alerts by stock status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"><option value="">All statuses</option>{STOCK_STATUSES.map(status=><option key={status} value={status}>{status}</option>)}</select></div><StatePanel loading={loading} error={error} onRetry={load}><DataTable columns={['Product','SKU','Warehouse','Available quantity','Minimum stock','Limited stock threshold','Status','Action']} rows={filtered.map(item=>({id:item._id,cells:[<div key={`${item._id}-product`} className="flex items-center gap-2"><ProductImage src={item.product} alt={item.product?.name} className="h-10 w-10 shrink-0"/><span>{item.product?.name}</span></div>,item.product?.sku,item.warehouse?.name,item.availableQuantity,item.minimumStock,item.limitedStockThreshold,<span key={`${item._id}-status`} className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${getStockStatusClass(item.stockStatus)}`}>{item.stockStatus}</span>,<Link key={item._id} to={user.role==='superAdmin'?'/admin/stock':'/warehouse/stock'} className="font-medium text-indigo-600">Receive stock</Link>]}))} empty="No active low or limited stock alerts."/></StatePanel></>;
 }
 
 export function TransfersPage() {
@@ -56,33 +59,520 @@ export function TransfersPage() {
 const reportOptions = [
   ['inventory','Product inventory'],['low-stock','Low stock'],['stock-in','Stock In'],['stock-out','Stock Out'],['sales-orders','Sales orders'],['transfers','Transfers'],['suppliers','Suppliers']
 ];
+
 export function ReportsPage() {
-  const {user}=useAuth();
-  const {theme}=useTheme();
-  const exportAccent=theme==='dark'?[67,133,146]:[59,123,136];
-  const exportAccentHex=theme==='dark'?'FF438592':'FF3B7B88';
-  const allowed=reportOptions.filter(([type])=>type!=='suppliers'||user.role==='superAdmin');
-  const [type,setType]=useState(user.role==='salesRepresentative'?'sales-orders':'inventory');
-  const [warehouses,setWarehouses]=useState([]); const [categories,setCategories]=useState([]);
-  const [filters,setFilters]=useState({from:'',to:'',warehouse:'',category:''});
-  const [report,setReport]=useState(null); const [loading,setLoading]=useState(false); const [error,setError]=useState('');
-  useEffect(()=>{Promise.all([api.get('/warehouses'),api.get('/products',{params:{limit:100}})]).then(([w,p])=>{setWarehouses(w.data);setCategories([...new Set(p.data.items.map(item=>item.category))])}).catch(e=>alert.error('Could not load report filters',e.response?.data?.message||e.message))},[]);
-  const run=async event=>{event?.preventDefault();setLoading(true);setError('');try{const {data}=await api.get(`/reports/${type}`,{params:Object.fromEntries(Object.entries(filters).filter(([,value])=>value))});setReport(data)}catch(e){setReport(null);setError(e.response?.data?.message||e.message)}finally{setLoading(false)}};
-  const exportPdf=async()=>{if(!report)return;try{const [{jsPDF},{default:autoTable}]=await Promise.all([import('jspdf'),import('jspdf-autotable')]);const doc=new jsPDF({orientation:report.columns.length>6?'landscape':'portrait'});doc.setFontSize(18);doc.text('StockFlow',14,16);doc.setFontSize(12);doc.text(report.title,14,24);doc.setFontSize(9);doc.text(`Generated ${new Date(report.generatedAt).toLocaleString()} · ${report.total} rows`,14,30);autoTable(doc,{head:[report.columns],body:report.rows.map(row=>row.map(value=>value instanceof Date?new Date(value).toLocaleString():String(value??''))),startY:36,styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:exportAccent},didDrawPage:()=>{const page=doc.getNumberOfPages();doc.setFontSize(8);doc.text(`Page ${page}`,doc.internal.pageSize.getWidth()-18,doc.internal.pageSize.getHeight()-8,{align:'right'})}});doc.save(`${type}-report.pdf`)}catch(e){alert.error('PDF export failed',e.message)}};
-  const exportExcel=async()=>{if(!report)return;try{const {default:ExcelJS}=await import('exceljs');const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet(report.title.slice(0,31));sheet.addRow(report.columns);report.rows.forEach(row=>sheet.addRow(row.map(value=>value instanceof Date?new Date(value):value)));sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:exportAccentHex}};sheet.columns=report.columns.map((header,index)=>({header,key:`column${index}`,width:Math.min(32,Math.max(14,String(header).length+4))}));const bytes=await workbook.xlsx.writeBuffer();const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`${type}-report.xlsx`;anchor.click();URL.revokeObjectURL(url)}catch(e){alert.error('Excel export failed',e.message)}};
-  return <><PageHeader title="Reports" subtitle="Export filtered records from authorized live inventory data"/><form onSubmit={run} className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-6">
-    <select value={type} onChange={e=>{setType(e.target.value);setReport(null)}} className="h-10 rounded-lg border border-slate-300 bg-white px-3">{allowed.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
-    <input type="date" value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})} className="h-10 rounded-lg border border-slate-300 px-3"/>
-    <input type="date" value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})} className="h-10 rounded-lg border border-slate-300 px-3"/>
-    <select value={filters.warehouse} onChange={e=>setFilters({...filters,warehouse:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">All warehouses</option>{warehouses.map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select>
-    <select value={filters.category} onChange={e=>setFilters({...filters,category:e.target.value})} className="h-10 rounded-lg border border-slate-300 bg-white px-3"><option value="">All categories</option>{categories.map(item=><option key={item}>{item}</option>)}</select>
-    <button disabled={loading} className="h-10 rounded-lg bg-indigo-600 px-4 font-medium text-white disabled:opacity-60">{loading?'Preparing…':'Generate report'}</button>
-  </form>
-  {error&&<div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
-  {report&&<><div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"><div><h2 className="font-semibold">{report.title}</h2><p className="text-sm text-slate-500">{report.total} records · {new Date(report.generatedAt).toLocaleString()}</p></div><div className="flex gap-2"><button onClick={exportPdf} className="flex h-9 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm"><FileText size={16}/>PDF</button><button onClick={exportExcel} className="flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3 text-sm text-white"><FileSpreadsheet size={16}/>Excel</button></div></div><DataTable columns={report.columns} rows={report.rows.map((row,index)=>({id:index,cells:row.map(value=>value instanceof Date?new Date(value).toLocaleString():String(value??''))}))} empty="This report returned no records."/></>}
-  {!report&&!error&&!loading&&<div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">Choose filters and generate a report to view and export live data.</div>}
-  </>;
+  const { user } = useAuth();
+  const { theme } = useTheme();
+
+  const isDark = theme === 'dark';
+  const isWarehouseManager = user?.role === 'warehouseManager';
+  const isSalesRepresentative = user?.role === 'salesRepresentative';
+
+  const exportAccent = isDark ? [67, 133, 146] : [59, 123, 136];
+  const exportAccentHex = isDark ? 'FF438592' : 'FF3B7B88';
+
+  const allowed = isSalesRepresentative
+    ? reportOptions.filter(([type]) => type === 'sales-orders')
+    : reportOptions.filter(
+        ([type]) => type !== 'suppliers' || user?.role === 'superAdmin'
+      );
+
+  const [type, setType] = useState(
+    isSalesRepresentative ? 'sales-orders' : 'inventory'
+  );
+
+  const [warehouses, setWarehouses] = useState([]);
+  const [categories, setCategories] = useState([]);
+
+  const [filters, setFilters] = useState({
+    from: '',
+    to: '',
+    warehouse: '',
+    category: '',
+  });
+
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const assignedWarehouseIds = Array.isArray(user?.assignedWarehouses)
+    ? user.assignedWarehouses
+        .map(item =>
+          typeof item === 'string' ? item : item?._id || item?.id
+        )
+        .filter(Boolean)
+        .map(String)
+    : [];
+
+  const visibleWarehouses = isWarehouseManager
+    ? warehouses.filter(item =>
+        assignedWarehouseIds.includes(String(item._id))
+      )
+    : warehouses;
+
+  const inputClass = `h-10 w-full rounded-lg border px-3 text-sm outline-none transition focus:ring-2 focus:ring-rose-300 ${
+    isDark
+      ? 'border-[#3B2E2A] bg-[#1E1816] text-[#F5F2F0]'
+      : 'border-[#E9DEDA] bg-white text-[#1E1918]'
+  }`;
+
+  const cardClass = `rounded-xl border p-4 ${
+    isDark
+      ? 'border-[#3B2E2A] bg-[#1E1816] text-[#F5F2F0]'
+      : 'border-[#E9DEDA] bg-white text-[#1E1918]'
+  }`;
+
+  const mutedText = isDark ? 'text-[#B6AAA5]' : 'text-[#746966]';
+
+  // Load available report filters
+  useEffect(() => {
+    let active = true;
+
+    const loadFilters = async () => {
+      try {
+        const [warehouseResponse, productResponse] = await Promise.all([
+          api.get('/warehouses'),
+          api.get('/products', { params: { limit: 100 } }),
+        ]);
+
+        if (!active) return;
+
+        const warehouseData = Array.isArray(warehouseResponse.data)
+          ? warehouseResponse.data
+          : warehouseResponse.data?.items ||
+            warehouseResponse.data?.warehouses ||
+            [];
+
+        const productData = Array.isArray(productResponse.data?.items)
+          ? productResponse.data.items
+          : [];
+
+        setWarehouses(warehouseData);
+
+        setCategories([
+          ...new Set(
+            productData
+              .map(item => item.category)
+              .filter(Boolean)
+          ),
+        ]);
+      } catch (e) {
+        if (active) {
+          alert.error(
+            'Could not load report filters',
+            e.response?.data?.message || e.message
+          );
+        }
+      }
+    };
+
+    loadFilters();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Prevent unauthorized report types
+  useEffect(() => {
+    if (!allowed.some(([value]) => value === type) && allowed.length) {
+      setType(allowed[0][0]);
+      setReport(null);
+    }
+  }, [type, user?.role]);
+
+  const updateFilter = (key, value) => {
+    setFilters(previous => ({
+      ...previous,
+      [key]: value,
+    }));
+    setReport(null);
+    setError('');
+  };
+
+  const run = async event => {
+    event?.preventDefault();
+
+    if (filters.from && filters.to && filters.from > filters.to) {
+      setError('Start date cannot be later than end date.');
+      setReport(null);
+      return;
+    }
+
+    if (isSalesRepresentative && type !== 'sales-orders') {
+      setError('You are only allowed to generate Sales Orders reports.');
+      return;
+    }
+
+    if (isWarehouseManager && filters.warehouse) {
+      if (!assignedWarehouseIds.includes(String(filters.warehouse))) {
+        setError('You can only generate reports for your assigned warehouses.');
+        return;
+      }
+    }
+
+    setLoading(true);
+    setError('');
+    setReport(null);
+
+    try {
+      const params = Object.fromEntries(
+        Object.entries(filters).filter(([, value]) => value)
+      );
+
+      const { data } = await api.get(`/reports/${type}`, { params });
+
+      setReport(data);
+    } catch (e) {
+      setError(
+        e.response?.data?.message ||
+          e.message ||
+          'Unable to generate report.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const formatCellValue = value => {
+    if (value === null || value === undefined) return '';
+
+    const dateValue =
+      value instanceof Date
+        ? value
+        : typeof value === 'string' &&
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
+          ? new Date(value)
+          : null;
+
+    if (dateValue && !Number.isNaN(dateValue.getTime())) {
+      return dateValue.toLocaleString();
+    }
+
+    return String(value);
+  };
+
+  const getExcelValue = value => {
+    if (value instanceof Date) return value;
+
+    if (
+      typeof value === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
+    ) {
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime())) return date;
+    }
+
+    return value ?? '';
+  };
+
+  const exportPdf = async () => {
+    if (!report) return;
+
+    try {
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+
+      const doc = new jsPDF({
+        orientation: report.columns.length > 6 ? 'landscape' : 'portrait',
+      });
+
+      doc.setFontSize(18);
+      doc.text('StockFlow', 14, 16);
+
+      doc.setFontSize(12);
+      doc.text(report.title, 14, 24);
+
+      doc.setFontSize(9);
+      doc.text(
+        `Generated: ${new Date(report.generatedAt).toLocaleString()} | ${report.total} records`,
+        14,
+        30
+      );
+
+      autoTable(doc, {
+        head: [report.columns],
+        body: report.rows.map(row =>
+          row.map(formatCellValue)
+        ),
+        startY: 36,
+        styles: {
+          fontSize: 8,
+          cellPadding: 2,
+          overflow: 'linebreak',
+        },
+        headStyles: {
+          fillColor: exportAccent,
+        },
+        didDrawPage: () => {
+          const page = doc.getNumberOfPages();
+
+          doc.setFontSize(8);
+          doc.text(
+            `Page ${page}`,
+            doc.internal.pageSize.getWidth() - 18,
+            doc.internal.pageSize.getHeight() - 8,
+            { align: 'right' }
+          );
+        },
+      });
+
+      doc.save(`${type}-report.pdf`);
+    } catch (e) {
+      alert.error('PDF export failed', e.message);
+    }
+  };
+
+  const exportExcel = async () => {
+    if (!report) return;
+
+    try {
+      const { default: ExcelJS } = await import('exceljs');
+
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet(
+        report.title.slice(0, 31) || 'Report'
+      );
+
+      sheet.addRow(report.columns);
+
+      report.rows.forEach(row => {
+        sheet.addRow(row.map(getExcelValue));
+      });
+
+      sheet.getRow(1).font = {
+        bold: true,
+        color: { argb: 'FFFFFFFF' },
+      };
+
+      sheet.getRow(1).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: exportAccentHex },
+      };
+
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+      sheet.columns = report.columns.map((header, index) => ({
+        header,
+        key: `column${index}`,
+        width: Math.min(
+          32,
+          Math.max(14, String(header).length + 4)
+        ),
+      }));
+
+      const bytes = await workbook.xlsx.writeBuffer();
+
+      const blob = new Blob([bytes], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+
+      anchor.href = url;
+      anchor.download = `${type}-report.xlsx`;
+      anchor.click();
+
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert.error('Excel export failed', e.message);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Reports"
+        subtitle="Generate and export reports from authorized inventory data"
+      />
+
+      {/* Report filters */}
+      <form
+        onSubmit={run}
+        className={`mb-5 grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 ${
+          isDark
+            ? 'border-[#3B2E2A] bg-[#1E1816]'
+            : 'border-[#E9DEDA] bg-white'
+        }`}
+      >
+        <select
+          value={type}
+          onChange={e => {
+            setType(e.target.value);
+            setReport(null);
+            setError('');
+          }}
+          className={inputClass}
+        >
+          {allowed.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+
+        <input
+          type="date"
+          value={filters.from}
+          max={filters.to || undefined}
+          onChange={e => updateFilter('from', e.target.value)}
+          className={inputClass}
+          aria-label="Start date"
+        />
+
+        <input
+          type="date"
+          value={filters.to}
+          min={filters.from || undefined}
+          onChange={e => updateFilter('to', e.target.value)}
+          className={inputClass}
+          aria-label="End date"
+        />
+
+        <select
+          value={filters.warehouse}
+          onChange={e => updateFilter('warehouse', e.target.value)}
+          className={inputClass}
+        >
+          <option value="">All accessible warehouses</option>
+
+          {visibleWarehouses.map(item => (
+            <option key={item._id} value={item._id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={filters.category}
+          onChange={e => updateFilter('category', e.target.value)}
+          className={inputClass}
+        >
+          <option value="">All categories</option>
+
+          {categories.map(item => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="h-10 rounded-lg bg-[#B5654D] px-4 text-sm font-semibold text-white transition hover:bg-[#A45641] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {loading ? 'Preparing...' : 'Generate report'}
+        </button>
+      </form>
+
+      {/* Error */}
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {/* Loading */}
+      {loading && (
+        <div className={`${cardClass} py-10 text-center`}>
+          <p className={mutedText}>Generating your report...</p>
+        </div>
+      )}
+
+      {/* Report summary and exports */}
+      {report && !loading && (
+        <>
+          <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className={cardClass}>
+              <p className={`text-sm ${mutedText}`}>Total records</p>
+              <h3 className="mt-2 text-2xl font-bold">
+                {report.total ?? report.rows.length}
+              </h3>
+            </div>
+
+            <div className={cardClass}>
+              <p className={`text-sm ${mutedText}`}>Report type</p>
+              <h3 className="mt-2 text-lg font-semibold">
+                {report.title}
+              </h3>
+            </div>
+
+            <div className={cardClass}>
+              <p className={`text-sm ${mutedText}`}>Generated at</p>
+              <h3 className="mt-2 text-sm font-semibold">
+                {new Date(report.generatedAt).toLocaleString()}
+              </h3>
+            </div>
+          </div>
+
+          <div className={`${cardClass} mb-4 flex flex-wrap items-center justify-between gap-3`}>
+            <div>
+              <h2 className="font-semibold">{report.title}</h2>
+              <p className={`mt-1 text-sm ${mutedText}`}>
+                {report.total ?? report.rows.length} records found
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={exportPdf}
+                className={`flex h-9 items-center gap-2 rounded-lg border px-3 text-sm transition ${
+                  isDark
+                    ? 'border-[#3B2E2A] hover:bg-[#342723]'
+                    : 'border-[#E9DEDA] hover:bg-[#FAF7F5]'
+                }`}
+              >
+                <FileText size={16} />
+                PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={exportExcel}
+                className="flex h-9 items-center gap-2 rounded-lg bg-[#B5654D] px-3 text-sm font-medium text-white transition hover:bg-[#A45641]"
+              >
+                <FileSpreadsheet size={16} />
+                Excel
+              </button>
+            </div>
+          </div>
+
+          <DataTable
+            columns={report.columns}
+            rows={report.rows.map((row, index) => ({
+              id: index,
+              cells: row.map(formatCellValue),
+            }))}
+            empty="This report returned no records."
+          />
+        </>
+      )}
+
+      {/* Empty state */}
+      {!report && !error && !loading && (
+        <div className={`${cardClass} border-dashed py-12 text-center`}>
+          <FileSpreadsheet
+            size={36}
+            className={`mx-auto mb-3 ${mutedText}`}
+          />
+
+          <h3 className="font-semibold">No report generated yet</h3>
+
+          <p className={`mt-2 text-sm ${mutedText}`}>
+            Choose your filters and generate a report to view and export live data.
+          </p>
+        </div>
+      )}
+    </>
+  );
 }
+
 
 export function ActivityPage() {
   const [data,setData]=useState({items:[],total:0,page:1,pages:0}); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [users,setUsers]=useState([]); const [usersError,setUsersError]=useState(''); const [filters,setFilters]=useState({search:'',module:'',user:'',from:'',to:''});
@@ -193,12 +683,12 @@ export function ProductLookupPage() {
     if(!scanner||!scanRoot.current)return undefined;
     let disposed=false;let instance;
     setScannerError('');setScannerLoading(true);
-    import('html5-qrcode').then(({Html5QrcodeScanner})=>{
+    import('html5-qrcode').then(({Html5QrcodeScanner,Html5QrcodeSupportedFormats})=>{
       if(disposed)return;
-      instance=new Html5QrcodeScanner(scanRoot.current.id,{fps:8,qrbox:{width:220,height:220},rememberLastUsedCamera:true},false);
-      instance.render(decodedText=>{setScanner(false);lookup(decodedText)},()=>{});
+      instance=new Html5QrcodeScanner(scanRoot.current.id,{fps:10,qrbox:{width:240,height:220},rememberLastUsedCamera:true,formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39]},false);
+      instance.render(decodedText=>{setScanner(false);const raw=String(decodedText||'').trim();let normalized=raw;try{const url=new URL(raw);normalized=url.searchParams.get('sku')||url.pathname.split('/').filter(Boolean).pop()||raw;}catch{}normalized=normalized.replace(/^stockflow:\/\/(?:sku\/)?/i,'').replace(/^SKU\s*[:#-]\s*/i,'').trim();lookup(normalized)},()=>{});
     }).catch(error=>setScannerError(error.message||'Could not load the QR scanner.')).finally(()=>{if(!disposed)setScannerLoading(false)});
     return ()=>{disposed=true;if(instance)instance.clear().catch(error=>console.error('QR scanner cleanup failed:',error));};
   },[scanner,lookup]);
-  return <><PageHeader title="Product lookup" subtitle="Scan a product QR code or enter its SKU manually"/><form onSubmit={event=>{event.preventDefault();lookup(sku)}} className="mb-5 flex max-w-2xl gap-2"><input autoFocus value={sku} onChange={e=>setSku(e.target.value)} placeholder="Enter SKU or product name" className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3"/><button className="flex h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-white"><Search size={17}/>Search</button><button type="button" onClick={()=>setScanner(value=>!value)} className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Camera size={17}/><span className="hidden sm:inline">{scanner?'Stop':'Scan'}</span></button></form>{scanner&&<div id="stockflow-qr-scanner" ref={scanRoot} className="mb-5 max-w-lg rounded-xl border border-slate-200 bg-white p-4">{scannerLoading&&<p className="text-sm text-slate-500">Loading camera scanner…</p>}{scannerError&&<p className="text-sm text-red-600">{scannerError}</p>}</div>}{error&&<div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}{loading&&<div className="h-40 animate-pulse rounded-xl bg-white"/>}{product&&!loading&&<article className="grid gap-6 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-[minmax(0,1fr)_230px]"><div className="flex flex-col gap-5 sm:flex-row"><ProductImage src={product} alt={product.name} className="w-full shrink-0 sm:w-56"/><div><p className="text-sm font-medium text-indigo-600">{product.category}</p><h2 className="mt-1 text-2xl font-semibold">{product.name}</h2><p className="mt-1 text-sm text-slate-500">SKU: {product.sku}</p><p className="mt-4 text-lg font-semibold">Rs. {Number(product.price).toLocaleString()}</p><p className="mt-3 text-sm text-slate-600">{product.description||'No description provided.'}</p><h3 className="mt-5 font-medium">Warehouse stock</h3>{product.stock?.length?product.stock.map(item=><p key={item._id} className="mt-1 text-sm">{item.warehouse?.name}: <b>{item.quantity}</b></p>):<p className="mt-1 text-sm text-slate-500">No stock recorded.</p>}</div></div><div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4"><QRCodeSVG value={product.sku} size={160} level="M"/><p className="mt-2 text-xs text-slate-500">Scan to identify this SKU</p></div></article>}</>;
+  return <><PageHeader title="Product lookup" subtitle="Scan a product QR code or enter its SKU manually"/><form onSubmit={event=>{event.preventDefault();lookup(sku)}} className="mb-5 flex max-w-2xl gap-2"><input autoFocus value={sku} onChange={e=>setSku(e.target.value)} placeholder="Scan barcode / QR or enter SKU" className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3"/><button className="flex h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-white"><Search size={17}/>Search</button><button type="button" onClick={()=>setScanner(value=>!value)} className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Camera size={17}/><span className="hidden sm:inline">{scanner?'Stop':'Scan'}</span></button></form>{scanner&&<div id="stockflow-qr-scanner" ref={scanRoot} className="mb-5 max-w-lg rounded-xl border border-slate-200 bg-white p-4">{scannerLoading&&<p className="text-sm text-slate-500">Loading camera scanner…</p>}{scannerError&&<p className="text-sm text-red-600">{scannerError}</p>}</div>}{error&&<div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}{loading&&<div className="h-40 animate-pulse rounded-xl bg-white"/>}{product&&!loading&&<article className="grid gap-6 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-[minmax(0,1fr)_230px]"><div className="flex flex-col gap-5 sm:flex-row"><ProductImage src={product} alt={product.name} className="w-full shrink-0 sm:w-56"/><div><p className="text-sm font-medium text-indigo-600">{product.category}</p><h2 className="mt-1 text-2xl font-semibold">{product.name}</h2><p className="mt-1 text-sm text-slate-500">SKU: {product.sku}</p><p className="mt-4 text-lg font-semibold">Rs. {Number(product.price).toLocaleString()}</p><p className="mt-3 text-sm text-slate-600">{product.description||'No description provided.'}</p><h3 className="mt-5 font-medium">Warehouse stock</h3>{product.stock?.length?product.stock.map(item=><p key={item._id} className="mt-1 text-sm">{item.warehouse?.name}: <b>{item.quantity}</b></p>):<p className="mt-1 text-sm text-slate-500">No stock recorded.</p>}</div></div><div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4"><QRCodeSVG value={product.sku} size={160} level="M"/><p className="mt-2 text-xs text-slate-500">Print this QR code for shelf or product labels · SKU only</p></div></article>}</>;
 }

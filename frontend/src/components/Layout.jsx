@@ -6,7 +6,7 @@ import {
   ClipboardList, UserRound, LogOut, Menu, Search, Sun, Moon,
   PanelLeftClose, PanelLeftOpen, ArrowLeftRight, ShieldAlert,
   FileSpreadsheet, ScanLine, Clock, X, Bell, History, PackageCheck,
-  Plus, Settings2, Truck
+  Plus, Settings2, Truck, ClipboardCheck, TrendingUp
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -19,18 +19,18 @@ import NotificationDropdown from './NotificationDropdown';
 const navByRole = {
   superAdmin: [
     ['Workspace', [['Dashboard', '/admin', LayoutDashboard]]],
-    ['Catalog', [['Products', '/admin/products', Package], ['Warehouses', '/admin/warehouses', Warehouse], ['Users', '/admin/users', Users]]],
-    ['Operations', [['Orders', '/admin/orders', ShoppingCart], ['Inventory', '/admin/stock', Boxes], ['Low stock', '/low-stock', ShieldAlert], ['Transfers', '/transfers', ArrowLeftRight], ['Expiry tracking', '/expiry', Clock], ['Supply requests', '/admin/requests', ClipboardList]]],
-    ['Insights', [['Reports', '/reports', FileSpreadsheet], ['Activity log', '/activity', ClipboardList], ['Product lookup', '/lookup', ScanLine]]]
+    ['Catalog', [['Products', '/admin/products', Package], ['Warehouses', '/admin/warehouses', Warehouse], ['Users', '/admin/users', Users], ['Warehouse Managers', '/admin/warehouse-managers', Users]]],
+    ['Operations', [['Orders', '/admin/orders', ShoppingCart], ['Inventory', '/admin/stock', Boxes], ['Inventory alerts', '/low-stock', ShieldAlert], ['Transfers', '/transfers', ArrowLeftRight], ['Expiry tracking', '/expiry', Clock], ['Supply requests', '/admin/requests', ClipboardList], ['Purchase orders', '/purchase-orders', PackageCheck], ['Stock audits', '/stock-audits', ClipboardCheck]]],
+    ['Insights', [['Demand forecast', '/forecast', TrendingUp], ['Reports', '/reports', FileSpreadsheet], ['Activity log', '/activity', ClipboardList], ['Product lookup', '/lookup', ScanLine]]]
   ],
   warehouseManager: [
     ['Workspace', [['Dashboard', '/warehouse', LayoutDashboard]]],
-    ['Inventory', [['Inventory', '/warehouse/inventory', Boxes], ['Stock operations', '/warehouse/stock', Package], ['Transactions', '/warehouse/transactions', ClipboardList], ['Supply receipts', '/warehouse/receipts', PackageCheck], ['Low stock', '/low-stock', ShieldAlert], ['Transfers', '/transfers', ArrowLeftRight], ['Expiry tracking', '/expiry', Clock]]],
-    ['Insights', [['Reports', '/reports', FileSpreadsheet], ['Product lookup', '/lookup', ScanLine]]]
+    ['Inventory', [['Inventory', '/warehouse/inventory', Boxes], ['Stock operations', '/warehouse/stock', Package], ['Transactions', '/warehouse/transactions', ClipboardList], ['Supply receipts', '/warehouse/receipts', PackageCheck], ['Inventory alerts', '/low-stock', ShieldAlert], ['Transfers', '/transfers', ArrowLeftRight], ['Expiry tracking', '/expiry', Clock], ['Purchase orders', '/purchase-orders', PackageCheck], ['Stock audits', '/stock-audits', ClipboardCheck]]],
+    ['Insights', [['Demand forecast', '/forecast', TrendingUp], ['Reports', '/reports', FileSpreadsheet], ['Product lookup', '/lookup', ScanLine]]]
   ],
   supplier: [
     ['Workspace', [['Dashboard', '/supplier', LayoutDashboard]]],
-    ['Supply management', [['Create supply request', '/supplier/requests/new', Plus], ['My supply requests', '/supplier/requests', ClipboardList], ['My deliveries', '/supplier/deliveries', Truck], ['Supplied products', '/supplier/products', Package], ['Supply history', '/supplier/history', History]]],
+    ['Supply management', [['Purchase orders', '/purchase-orders', PackageCheck], ['Create supply request', '/supplier/requests/new', Plus], ['My supply requests', '/supplier/requests', ClipboardList], ['My deliveries', '/supplier/deliveries', Truck], ['Supplied products', '/supplier/products', Package], ['Supply history', '/supplier/history', History]]],
     ['Account', [['Notifications', '/notifications', Bell], ['My profile', '/supplier/profile', UserRound], ['Settings', '/settings', Settings2]]]
   ],
   salesRepresentative: [
@@ -42,13 +42,13 @@ const navByRole = {
 
 const titles = {
   '/admin': 'Dashboard', '/warehouse': 'Dashboard', '/supplier': 'Dashboard', '/sales': 'Dashboard',
-  '/admin/users': 'Users', '/admin/products': 'Products', '/admin/warehouses': 'Warehouses',
+  '/admin/users': 'Users', '/admin/products': 'Products', '/admin/warehouses': 'Warehouses', '/admin/warehouse-managers': 'Warehouse Managers',
   '/admin/orders': 'Sales orders', '/admin/stock': 'Inventory', '/admin/requests': 'Supply requests',
   '/warehouse/inventory': 'Inventory', '/warehouse/stock': 'Stock operations', '/warehouse/transactions': 'Transactions', '/warehouse/receipts': 'Supply receipts',
   '/supplier/products': 'Supplied products', '/supplier/requests': 'My supply requests', '/supplier/requests/new': 'Create supply request', '/supplier/deliveries': 'My deliveries', '/supplier/history': 'Supply history', '/supplier/profile': 'Supplier profile',
   '/profile': 'My Profile', '/settings': 'Account settings', '/settings/password': 'Change password',
   '/sales/catalog': 'Product catalog', '/sales/orders': 'My orders', '/sales/orders/new': 'Create order',
-  '/low-stock': 'Low stock alerts', '/transfers': 'Stock transfers', '/reports': 'Reports',
+  '/low-stock': 'Inventory alerts', '/purchase-orders': 'Purchase orders', '/stock-audits': 'Stock audit & cycle counting', '/forecast': 'Stock demand forecasting', '/transfers': 'Stock transfers', '/reports': 'Reports',
   '/activity': 'Activity log', '/notifications': 'Notifications', '/expiry': 'Expiry tracking', '/lookup': 'Product lookup'
 };
 
@@ -119,7 +119,11 @@ export default function Layout({ children }) {
       <div className={`flex h-[68px] shrink-0 items-center border-b border-white/10 px-4 ${collapsed ? 'md:justify-center' : 'justify-between'}`}>
         <button onClick={() => navigate(homePath)} aria-label="StockFlow home" className="flex min-w-0 items-center gap-3 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-100">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-cyan-50 text-indigo-700 shadow-sm"><Boxes size={21} strokeWidth={2.2}/></span>
-          {(!collapsed || mobileOpen) && <span className="min-w-0"><span className="block font-semibold tracking-wide text-white">StockFlow</span><span className="mt-0.5 block text-[9px] font-semibold tracking-[0.18em] text-slate-400">INVENTORY OPERATIONS</span></span>}
+          {(!collapsed || mobileOpen) && <span className="min-w-0">
+          <span className="stockflow-brand-name block font-semibold tracking-wide">
+  StockFlow
+</span>
+          <span className="mt-0.5 block text-[9px] font-semibold tracking-[0.18em] text-slate-400">INVENTORY OPERATIONS</span></span>}
         </button>
         <button aria-label="Close navigation" onClick={() => setMobileOpen(false)} className="md:hidden"><X size={20}/></button>
         {!mobileOpen && <button aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} onClick={() => setCollapsed(value => !value)} className="hidden rounded-lg p-2 text-slate-400 hover:bg-slate-800 md:block">
@@ -130,7 +134,11 @@ export default function Layout({ children }) {
       <div className="shrink-0 border-t border-white/10 p-3">
         <div className={`flex items-center gap-3 rounded-xl bg-slate-800/70 p-2.5 ${collapsed ? 'md:justify-center' : ''}`}>
         <UserAvatar key={user?.image || 'sidebar-default'} user={user} size="h-10 w-10 border-white/20 bg-cyan-50 text-indigo-700"/>
-          {(!collapsed || mobileOpen) && <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{user?.name}</p><p className="mt-0.5 truncate text-xs text-slate-400">{roleLabels[user?.role] || user?.role}</p></div>}
+          {(!collapsed || mobileOpen) && <div className="min-w-0">
+            <p className="stockflow-user-name truncate text-sm font-semibold">
+  {user?.name}
+</p>
+            <p className="mt-0.5 truncate text-xs text-slate-400">{roleLabels[user?.role] || user?.role}</p></div>}
         </div>
         {(!collapsed || mobileOpen) && <button onClick={signOut} className="mt-2 flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white"><LogOut size={17}/>Sign out</button>}
       </div>

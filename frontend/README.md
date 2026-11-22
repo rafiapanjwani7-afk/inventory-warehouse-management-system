@@ -36,7 +36,7 @@ Open `http://localhost:5173`. Run `npm run build` in `frontend` to create the pr
 | Supplier | `supplier@stockflow.com` | `Supplier@123` |
 | Sales Representative | `sales@stockflow.com` | `Sales@123` |
 
-Change demo credentials before using a non-development environment.
+Change demo credentials before using a non-development environment. The seeded Warehouse Manager account has no automatic warehouse assignment and cannot access manager APIs until a Super Admin creates/selects a warehouse and assigns it.
 
 ## Environment
 
@@ -55,6 +55,7 @@ Backend:
 | `IMAGEKIT_PRIVATE_KEY` | For uploads | ImageKit private key; backend only |
 | `IMAGEKIT_URL_ENDPOINT` | For uploads | ImageKit URL endpoint |
 | `EXPIRY_WARNING_DAYS` | No | Expiry warning window (defaults to `30`) |
+| `LIMITED_STOCK_THRESHOLD` | No | Upper quantity boundary for Limited Stock (defaults to `20`; minimum stock is configured per product) |
 
 Frontend:
 
@@ -75,7 +76,28 @@ Never put database credentials, JWT signing secrets, or the ImageKit private key
 
 Advanced endpoints are under `/api/stock-alerts`, `/api/transfers`, `/api/expiry`, `/api/notifications`, `/api/activity`, and `/api/reports`. Stock movements, transfer steps, and supplier approvals are transaction-backed. Expiry tracking is opt-in per product; tracked receipts require a batch number and an expiry date of today or later, and stock-out consumes eligible batches FEFO (first-expiring, first-out).
 
+Inventory status is calculated from live quantities and each product's minimum stock: zero is Out of Stock, positive quantities up to the minimum are Low Stock, quantities above the minimum through `LIMITED_STOCK_THRESHOLD` are Limited Stock, and higher quantities are In Stock. The threshold is never stored on a stock record.
+
 Authenticated users can view and update their own account through `GET` and `PUT /api/users/me`, and change their password through `PUT /api/users/me/password`. These endpoints do not allow self-service role changes. Profile image uploads use the signed `/api/upload/auth` flow and store ImageKit URLs on the user profile.
+
+## Warehouse Manager applications
+
+Public registration accepts Supplier, Sales Representative, and Warehouse Manager roles only. A Warehouse Manager application requires full name, email, password confirmation, phone, city, and complete address; experience is optional. Applications are created inactive with `applicationStatus: pending`, have no warehouse assignment, and receive no authentication token. Pending or rejected applicants cannot log in or access protected APIs. Existing warehouse managers without an assigned warehouse are also denied access until an administrator assigns one.
+
+Super Admins review applications in **Warehouse Manager Requests**. Approval requires selecting an existing, unassigned warehouse; the account is activated only after the assignment succeeds. Warehouse city and address are free-text fields, so assignment is not restricted to a fixed city list. The **Warehouse Managers** page supports details, reassignment, and immediate activation/deactivation. Warehouse assignments are stored on the manager record and synchronized with the warehouse’s manager reference.
+
+All manager administration routes require a Super Admin token:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/users/warehouse-manager-requests` | List pending applications |
+| `GET` | `/api/users/warehouse-managers` | List all managers with assigned warehouses |
+| `POST` | `/api/users/:id/approve` | Approve with `{ "warehouseId": "..." }` |
+| `POST` | `/api/users/:id/reject` | Reject a pending application |
+| `PUT` | `/api/users/:id/warehouse-assignment` | Change assignment with `{ "warehouseId": "..." }` |
+| `PATCH` | `/api/users/:id/active` | Activate/deactivate with `{ "isActive": true }` |
+
+Approval and reassignment use MongoDB transactions. The new user and warehouse fields are optional at the schema level for backward compatibility; no data migration is required.
 
 ## Notes
 

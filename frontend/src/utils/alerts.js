@@ -19,6 +19,7 @@ export const alert = {
   success: (title, text) => fire({ title, text, icon: 'success', confirmButtonText: 'Done' }),
   error: (title, text) => fire({ title, text: text || title, icon: 'error', confirmButtonText: 'Got it' }),
   warning: (title, text) => fire({ title, text, icon: 'warning', confirmButtonText: 'Got it' }),
+  info: (title, text) => fire({ title, text, icon: 'info', confirmButtonText: 'Got it' }),
   confirm: (title, text, options = {}) => fire({
     title,
     text,

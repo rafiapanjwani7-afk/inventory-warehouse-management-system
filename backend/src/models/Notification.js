@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  type: { type: String, enum: ['low-stock', 'order', 'supply-request', 'transfer', 'activity', 'system'], required: true },
+  type: { type: String, enum: ['low-stock', 'limited-stock', 'order', 'supply-request', 'transfer', 'activity', 'system'], required: true },
   title: { type: String, required: true, trim: true },
   message: { type: String, required: true, trim: true },
   relatedType: { type: String, default: '' },

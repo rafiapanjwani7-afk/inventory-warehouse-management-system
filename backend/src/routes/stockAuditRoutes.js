@@ -1,0 +1,10 @@
+const router = require('express').Router();
+const { protect, authorize } = require('../middleware/auth');
+const c = require('../controllers/stockAuditController');
+router.use(protect, authorize('superAdmin', 'warehouseManager'));
+router.get('/', c.list);
+router.post('/', c.create);
+router.patch('/:id/counts', c.updateCounts);
+router.patch('/:id/submit', c.submit);
+router.patch('/:id/approve', authorize('superAdmin'), c.approve);
+module.exports = router;

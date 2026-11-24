@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { AlertTriangle, Camera, Check, FileSpreadsheet, FileText, Search } from 'lucide-react';
+import {
+  AlertCircle,
+  Camera,
+  Loader2,
+  Search,
+  X,
+} from 'lucide-react';
+
 import api from '../services/api';
 import { alert } from '../utils/alerts';
 import ProductImage from '../components/ProductImage';
@@ -673,22 +680,1133 @@ export function ExpiryPage() {
 function Input({label,value,onChange,type='text',...props}) {return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span><input type={type} value={value} onChange={event=>onChange(event.target.value)} className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3" {...props}/></label>}
 function Select({label,value,onChange,options}) {return <label className="block"><span className="mb-1.5 block text-sm font-medium">{label}</span><select value={value} onChange={event=>onChange(event.target.value)} className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3">{options.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
 
+
+
+
+// export function ProductLookupPage() {
+//   const [sku, setSku] = useState(
+//     new URLSearchParams(window.location.search).get('sku') || ''
+//   );
+
+//   const [product, setProduct] = useState(null);
+//   const [loading, setLoading] = useState(false);
+//   const [error, setError] = useState('');
+
+//   const [scanner, setScanner] = useState(false);
+//   const [scannerError, setScannerError] = useState('');
+//   const [scannerLoading, setScannerLoading] = useState(false);
+
+//   const [searchResults, setSearchResults] = useState([]);
+//   const [showResults, setShowResults] = useState(false);
+
+//   const scanRoot = useRef(null);
+
+//   // Clear previous search results
+//   const clearResults = useCallback(() => {
+//     setSearchResults([]);
+//     setShowResults(false);
+//   }, []);
+
+//   // Fetch complete details of selected product
+//   const selectProduct = useCallback(async (selectedProduct) => {
+//     clearResults();
+//     setLoading(true);
+//     setError('');
+//     setProduct(null);
+
+//     try {
+//       const details = await api.get(`/products/${selectedProduct._id}`);
+//       setProduct(details.data);
+//       setSku(selectedProduct.sku);
+//     } catch (e) {
+//       setProduct(null);
+//       setError(
+//         e.response?.data?.message ||
+//         e.message ||
+//         'Unable to load product details.'
+//       );
+//     } finally {
+//       setLoading(false);
+//     }
+//   }, [clearResults]);
+
+//   // Search by SKU or product name
+//   const lookup = useCallback(async (value) => {
+//     const query = String(value || '').trim();
+
+//     if (!query) return;
+
+//     clearResults();
+//     setSku(query);
+//     setProduct(null);
+//     setLoading(true);
+//     setError('');
+
+//     try {
+//       const { data } = await api.get('/products', {
+//         params: {
+//           search: query,
+//           limit: 100,
+//         },
+//       });
+
+//       const items = data.items || [];
+
+//       // Exact SKU match gets highest priority
+//       const exactSkuMatch = items.find(
+//         (item) =>
+//           item.sku?.toLowerCase() === query.toLowerCase()
+//       );
+
+//       if (exactSkuMatch) {
+//         const details = await api.get(
+//           `/products/${exactSkuMatch._id}`
+//         );
+
+//         setProduct(details.data);
+//         return;
+//       }
+
+//       // Single matching product
+//       if (items.length === 1) {
+//         const details = await api.get(
+//           `/products/${items[0]._id}`
+//         );
+
+//         setProduct(details.data);
+//         return;
+//       }
+
+//       // Multiple matching products
+//       if (items.length > 1) {
+//         setSearchResults(items);
+//         setShowResults(true);
+//         return;
+//       }
+
+//       setError('No product found with that SKU or name.');
+//     } catch (e) {
+//       setProduct(null);
+//       setError(
+//         e.response?.data?.message ||
+//         e.message ||
+//         'Unable to find product.'
+//       );
+//     } finally {
+//       setLoading(false);
+//     }
+//   }, [clearResults]);
+
+//   // Load SKU from URL if provided
+//   useEffect(() => {
+//     const initial = new URLSearchParams(
+//       window.location.search
+//     ).get('sku');
+
+//     if (initial) {
+//       lookup(initial);
+//     }
+//   }, [lookup]);
+
+//   // QR and barcode scanner
+//   useEffect(() => {
+//     if (!scanner || !scanRoot.current) return undefined;
+
+//     let disposed = false;
+//     let instance = null;
+//     let started = false;
+//     let starting = false;
+//     let stopRequested = false;
+//     let stopPromise = null;
+//     let hasScanned = false;
+
+//     const stopScanner = async () => {
+//       if (stopPromise) return stopPromise;
+
+//       // Wait until camera startup finishes before clearing it
+//       if (starting && !started) {
+//         stopRequested = true;
+//         return;
+//       }
+
+//       stopPromise = (async () => {
+//         if (instance && started) {
+//           try {
+//             await instance.stop();
+//           } catch (err) {
+//             console.warn('Scanner stop:', err);
+//           }
+
+//           started = false;
+//         }
+
+//         if (instance) {
+//           try {
+//             instance.clear();
+//           } catch (err) {
+//             console.warn('Scanner cleanup:', err);
+//           }
+//         }
+//       })();
+
+//       return stopPromise;
+//     };
+
+//     const startScanner = async () => {
+//       try {
+//         setScannerError('');
+//         setScannerLoading(true);
+
+//         const {
+//           Html5Qrcode,
+//           Html5QrcodeSupportedFormats,
+//         } = await import('html5-qrcode');
+
+//         if (disposed || !scanRoot.current) return;
+
+//         instance = new Html5Qrcode('stockflow-qr-reader', {
+//           verbose: false,
+//           formatsToSupport: [
+//             Html5QrcodeSupportedFormats.QR_CODE,
+//             Html5QrcodeSupportedFormats.EAN_13,
+//             Html5QrcodeSupportedFormats.EAN_8,
+//             Html5QrcodeSupportedFormats.UPC_A,
+//             Html5QrcodeSupportedFormats.UPC_E,
+//             Html5QrcodeSupportedFormats.CODE_128,
+//             Html5QrcodeSupportedFormats.CODE_39,
+//           ],
+//         });
+
+//         starting = true;
+
+//         await instance.start(
+//           { facingMode: 'environment' },
+//           {
+//             fps: 10,
+//             qrbox: {
+//               width: 240,
+//               height: 220,
+//             },
+//             aspectRatio: 1,
+//           },
+//           async (decodedText) => {
+//             if (disposed || hasScanned) return;
+
+//             hasScanned = true;
+
+//             const raw = String(decodedText || '').trim();
+
+//             console.log('SCANNED VALUE:', raw);
+
+//             let normalized = raw;
+
+//             // Extract SKU from a scanned URL if applicable
+//             try {
+//               const url = new URL(raw);
+
+//               normalized =
+//                 url.searchParams.get('sku') ||
+//                 url.pathname.split('/').filter(Boolean).pop() ||
+//                 raw;
+//             } catch {
+//               // Normal SKU or barcode value
+//             }
+
+//             normalized = normalized
+//               .replace(/^stockflow:\/\/(?:sku\/)?/i, '')
+//               .replace(/^SKU\s*[:#-]\s*/i, '')
+//               .trim();
+
+//             if (!normalized) {
+//               hasScanned = false;
+//               return;
+//             }
+
+//             // Stop camera before starting product lookup
+//             await stopScanner();
+
+//             if (!disposed) {
+//               lookup(normalized);
+//               setScanner(false);
+//             }
+//           },
+//           () => {
+//             // Ignore individual frame decoding errors
+//           }
+//         );
+
+//         started = true;
+//         starting = false;
+
+//         if (disposed || stopRequested) {
+//           await stopScanner();
+//         }
+//       } catch (err) {
+//         starting = false;
+
+//         if (!disposed) {
+//           setScannerError(
+//             err.message || 'Could not start the camera scanner.'
+//           );
+//         }
+
+//         await stopScanner();
+//       } finally {
+//         if (!disposed) {
+//           setScannerLoading(false);
+//         }
+//       }
+//     };
+
+//     startScanner();
+
+//     return () => {
+//       disposed = true;
+//       stopScanner();
+//     };
+//   }, [scanner, lookup]);
+
+//   return (
+//     <>
+//       <PageHeader
+//         title="Product lookup"
+//         subtitle="Scan a product QR code or search by SKU or product name"
+//       />
+
+//       {/* Search form */}
+//       <form
+//         onSubmit={(event) => {
+//           event.preventDefault();
+//           lookup(sku);
+//         }}
+//         className="mb-5 flex max-w-2xl flex-wrap gap-2"
+//       >
+//         <input
+//           autoFocus
+//           value={sku}
+//           onChange={(e) => setSku(e.target.value)}
+//           placeholder="Enter product name or SKU (e.g. MK-001)"
+//           className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+//         />
+
+//         <button
+//           type="submit"
+//           disabled={loading || !sku.trim()}
+//           className="flex h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+//         >
+//           <Search size={17} />
+//           Search
+//         </button>
+
+//         <button
+//           type="button"
+//           onClick={() => {
+//             if (scanner) {
+//               setScanner(false);
+//             } else {
+//               setScannerError('');
+//               setScannerLoading(true);
+//               setScanner(true);
+//             }
+//           }}
+//           className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-slate-700 transition hover:bg-slate-50"
+//         >
+//           {scanner ? <X size={17} /> : <Camera size={17} />}
+//           <span>{scanner ? 'Close Scanner' : 'Scan'}</span>
+//         </button>
+//       </form>
+
+//       {/* Scanner */}
+//       {scanner && (
+//         <div className="mb-6 w-full max-w-xl">
+//           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
+
+//             {/* Scanner header */}
+//             <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
+//               <div className="flex items-center gap-3">
+//                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
+//                   <Camera size={21} />
+//                 </div>
+
+//                 <div>
+//                   <h3 className="font-semibold text-slate-800">
+//                     Scan Product QR / Barcode
+//                   </h3>
+
+//                   <p className="mt-1 text-xs text-slate-500">
+//                     Place the code inside the scanning frame.
+//                   </p>
+//                 </div>
+//               </div>
+
+//               <button
+//                 type="button"
+//                 onClick={() => setScanner(false)}
+//                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-red-50 hover:text-red-600"
+//                 aria-label="Close scanner"
+//               >
+//                 <X size={18} />
+//               </button>
+//             </div>
+
+//             {/* Scanner content */}
+//             <div className="p-4 sm:p-5">
+
+//               {scannerLoading && (
+//                 <div className="mb-3 flex items-center justify-center gap-2 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
+//                   <Loader2 size={18} className="animate-spin" />
+//                   Starting camera...
+//                 </div>
+//               )}
+
+//               {scannerError && (
+//                 <div className="mb-3 flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+//                   <AlertCircle size={19} className="shrink-0" />
+
+//                   <div>
+//                     <p className="font-semibold">
+//                       Unable to start scanner
+//                     </p>
+
+//                     <p className="mt-1">
+//                       {scannerError}
+//                     </p>
+//                   </div>
+//                 </div>
+//               )}
+
+//               {/* Only one scanner root - always mounted while scanner is open */}
+//               <div className="relative overflow-hidden rounded-xl bg-black">
+//                 <div
+//                   id="stockflow-qr-reader"
+//                   ref={scanRoot}
+//                   className="min-h-[320px] w-full overflow-hidden sm:min-h-[380px]"
+//                 />
+
+//                 {!scannerError && (
+//                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+//                     <div className="relative h-48 w-48 max-w-[75vw] rounded-xl border-2 border-indigo-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.30)]">
+//                       <span className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white">
+//                         Scan Area
+//                       </span>
+//                     </div>
+//                   </div>
+//                 )}
+//               </div>
+
+//               <p className="mt-4 text-center text-xs text-slate-500">
+//                 Keep the QR code steady and make sure it is clearly visible.
+//               </p>
+
+//               <button
+//                 type="button"
+//                 onClick={() => setScanner(false)}
+//                 className="mt-4 w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+//               >
+//                 Close Scanner
+//               </button>
+//             </div>
+//           </div>
+//         </div>
+//       )}
+
+//       {/* Errors */}
+//       {error && (
+//         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+//           {error}
+//         </div>
+//       )}
+
+//       {/* Loading */}
+//       {loading && (
+//         <div className="h-40 animate-pulse rounded-xl bg-white" />
+//       )}
+
+//       {/* Multiple search results */}
+//       {showResults && !loading && (
+//         <div className="mb-5 max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white">
+//           <div className="border-b border-slate-200 p-4">
+//             <h3 className="font-semibold text-slate-800">
+//               Matching Products
+//             </h3>
+
+//             <p className="mt-1 text-sm text-slate-500">
+//               Select a product to view its complete details.
+//             </p>
+//           </div>
+
+//           <div className="divide-y divide-slate-100">
+//             {searchResults.map((item) => (
+//               <button
+//                 type="button"
+//                 key={item._id}
+//                 onClick={() => selectProduct(item)}
+//                 className="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-slate-50"
+//               >
+//                 <div>
+//                   <p className="font-medium text-slate-800">
+//                     {item.name}
+//                   </p>
+
+//                   <p className="mt-1 text-sm text-slate-500">
+//                     SKU: {item.sku} · {item.category}
+//                   </p>
+//                 </div>
+
+//                 <span className="shrink-0 text-sm font-medium text-indigo-600">
+//                   View Details →
+//                 </span>
+//               </button>
+//             ))}
+//           </div>
+//         </div>
+//       )}
+
+//       {/* Complete product details */}
+//       {product && !loading && (
+//         <article className="grid gap-6 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-[minmax(0,1fr)_230px]">
+//           <div className="flex flex-col gap-5 sm:flex-row">
+//             <ProductImage
+//               src={product}
+//               alt={product.name}
+//               className="w-full shrink-0 sm:w-56"
+//             />
+
+//             <div>
+//               <p className="text-sm font-medium text-indigo-600">
+//                 {product.category}
+//               </p>
+
+//               <h2 className="mt-1 text-2xl font-semibold">
+//                 {product.name}
+//               </h2>
+
+//               <p className="mt-1 text-sm text-slate-500">
+//                 SKU: {product.sku}
+//               </p>
+
+//               <p className="mt-4 text-lg font-semibold">
+//                 Rs. {Number(product.price).toLocaleString()}
+//               </p>
+
+//               <p className="mt-3 text-sm text-slate-600">
+//                 {product.description || 'No description provided.'}
+//               </p>
+
+//               <h3 className="mt-5 font-medium">
+//                 Warehouse stock
+//               </h3>
+
+//               {product.stock?.length ? (
+//                 product.stock.map((item) => (
+//                   <p key={item._id} className="mt-1 text-sm">
+//                     {item.warehouse?.name}: <b>{item.quantity}</b>
+//                   </p>
+//                 ))
+//               ) : (
+//                 <p className="mt-1 text-sm text-slate-500">
+//                   No stock recorded.
+//                 </p>
+//               )}
+//             </div>
+//           </div>
+
+//           <div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4">
+//             <QRCodeSVG
+//               value={product.sku}
+//               size={160}
+//               level="M"
+//             />
+
+//             <p className="mt-2 text-center text-xs text-slate-500">
+//               Print this QR code for shelf or product labels · SKU only
+//             </p>
+//           </div>
+//         </article>
+//       )}
+//     </>
+//   );
+// }
 export function ProductLookupPage() {
-  const [sku,setSku]=useState(new URLSearchParams(location.search).get('sku')||'');
-  const [product,setProduct]=useState(null); const [loading,setLoading]=useState(false); const [error,setError]=useState(''); const [scanner,setScanner]=useState(false); const [scannerError,setScannerError]=useState(''); const [scannerLoading,setScannerLoading]=useState(false);
-  const scanRoot=useRef(null);
-  const lookup=useCallback(async value=>{const query=value.trim();if(!query)return;setSku(query);setLoading(true);setError('');try{const {data}=await api.get('/products',{params:{search:query,limit:100}});const found=data.items.find(item=>item.sku.toLowerCase()===query.toLowerCase())||data.items[0];if(!found){setProduct(null);setError('No product matched that SKU or search.');return}const details=await api.get(`/products/${found._id}`);setProduct(details.data)}catch(e){setProduct(null);setError(e.response?.data?.message||e.message)}finally{setLoading(false)}},[]);
-  useEffect(()=>{const initial=new URLSearchParams(location.search).get('sku');if(initial)lookup(initial)},[lookup]);
-  useEffect(()=>{
-    if(!scanner||!scanRoot.current)return undefined;
-    let disposed=false;let instance;
-    setScannerError('');setScannerLoading(true);
-    import('html5-qrcode').then(({Html5QrcodeScanner,Html5QrcodeSupportedFormats})=>{
-      if(disposed)return;
-      instance=new Html5QrcodeScanner(scanRoot.current.id,{fps:10,qrbox:{width:240,height:220},rememberLastUsedCamera:true,formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39]},false);
-      instance.render(decodedText=>{setScanner(false);const raw=String(decodedText||'').trim();let normalized=raw;try{const url=new URL(raw);normalized=url.searchParams.get('sku')||url.pathname.split('/').filter(Boolean).pop()||raw;}catch{}normalized=normalized.replace(/^stockflow:\/\/(?:sku\/)?/i,'').replace(/^SKU\s*[:#-]\s*/i,'').trim();lookup(normalized)},()=>{});
-    }).catch(error=>setScannerError(error.message||'Could not load the QR scanner.')).finally(()=>{if(!disposed)setScannerLoading(false)});
-    return ()=>{disposed=true;if(instance)instance.clear().catch(error=>console.error('QR scanner cleanup failed:',error));};
-  },[scanner,lookup]);
-  return <><PageHeader title="Product lookup" subtitle="Scan a product QR code or enter its SKU manually"/><form onSubmit={event=>{event.preventDefault();lookup(sku)}} className="mb-5 flex max-w-2xl gap-2"><input autoFocus value={sku} onChange={e=>setSku(e.target.value)} placeholder="Scan barcode / QR or enter SKU" className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3"/><button className="flex h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-white"><Search size={17}/>Search</button><button type="button" onClick={()=>setScanner(value=>!value)} className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3"><Camera size={17}/><span className="hidden sm:inline">{scanner?'Stop':'Scan'}</span></button></form>{scanner&&<div id="stockflow-qr-scanner" ref={scanRoot} className="mb-5 max-w-lg rounded-xl border border-slate-200 bg-white p-4">{scannerLoading&&<p className="text-sm text-slate-500">Loading camera scanner…</p>}{scannerError&&<p className="text-sm text-red-600">{scannerError}</p>}</div>}{error&&<div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}{loading&&<div className="h-40 animate-pulse rounded-xl bg-white"/>}{product&&!loading&&<article className="grid gap-6 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-[minmax(0,1fr)_230px]"><div className="flex flex-col gap-5 sm:flex-row"><ProductImage src={product} alt={product.name} className="w-full shrink-0 sm:w-56"/><div><p className="text-sm font-medium text-indigo-600">{product.category}</p><h2 className="mt-1 text-2xl font-semibold">{product.name}</h2><p className="mt-1 text-sm text-slate-500">SKU: {product.sku}</p><p className="mt-4 text-lg font-semibold">Rs. {Number(product.price).toLocaleString()}</p><p className="mt-3 text-sm text-slate-600">{product.description||'No description provided.'}</p><h3 className="mt-5 font-medium">Warehouse stock</h3>{product.stock?.length?product.stock.map(item=><p key={item._id} className="mt-1 text-sm">{item.warehouse?.name}: <b>{item.quantity}</b></p>):<p className="mt-1 text-sm text-slate-500">No stock recorded.</p>}</div></div><div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4"><QRCodeSVG value={product.sku} size={160} level="M"/><p className="mt-2 text-xs text-slate-500">Print this QR code for shelf or product labels · SKU only</p></div></article>}</>;
+  const [sku, setSku] = useState(
+    new URLSearchParams(window.location.search).get('sku') || ''
+  );
+
+  const [product, setProduct] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const [scanner, setScanner] = useState(false);
+  const [scannerError, setScannerError] = useState('');
+  const [scannerLoading, setScannerLoading] = useState(false);
+
+  const [searchResults, setSearchResults] = useState([]);
+  const [showResults, setShowResults] = useState(false);
+
+  const scanRoot = useRef(null);
+
+  const clearResults = useCallback(() => {
+    setSearchResults([]);
+    setShowResults(false);
+  }, []);
+
+  // Load complete product details
+  const selectProduct = useCallback(async (selectedProduct) => {
+    clearResults();
+    setLoading(true);
+    setError('');
+    setProduct(null);
+
+    try {
+      const details = await api.get(`/products/${selectedProduct._id}`);
+      setProduct(details.data);
+      setSku(selectedProduct.sku);
+    } catch (e) {
+      setProduct(null);
+      setError(
+        e.response?.data?.message ||
+        e.message ||
+        'Unable to load product details.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [clearResults]);
+
+  // Search product by SKU or name
+  const lookup = useCallback(async (value) => {
+    const query = String(value || '').trim();
+
+    if (!query) return;
+
+    clearResults();
+    setSku(query);
+    setProduct(null);
+    setLoading(true);
+    setError('');
+
+    try {
+      const { data } = await api.get('/products', {
+        params: {
+          search: query,
+          limit: 100,
+        },
+      });
+
+      const items = data.items || [];
+
+      const exactSkuMatch = items.find(
+        (item) =>
+          item.sku?.toLowerCase() === query.toLowerCase()
+      );
+
+      if (exactSkuMatch) {
+        const details = await api.get(
+          `/products/${exactSkuMatch._id}`
+        );
+
+        setProduct(details.data);
+        return;
+      }
+
+      if (items.length === 1) {
+        const details = await api.get(`/products/${items[0]._id}`);
+        setProduct(details.data);
+        return;
+      }
+
+      if (items.length > 1) {
+        setSearchResults(items);
+        setShowResults(true);
+        return;
+      }
+
+      setError('No product found with that SKU or name.');
+    } catch (e) {
+      setProduct(null);
+      setError(
+        e.response?.data?.message ||
+        e.message ||
+        'Unable to find product.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [clearResults]);
+
+  // Load SKU from URL
+  useEffect(() => {
+    const initial = new URLSearchParams(
+      window.location.search
+    ).get('sku');
+
+    if (initial) {
+      lookup(initial);
+    }
+  }, [lookup]);
+
+  // QR / Barcode scanner
+  useEffect(() => {
+    if (!scanner || !scanRoot.current) return undefined;
+
+    let disposed = false;
+    let instance = null;
+    let started = false;
+    let starting = false;
+    let stopRequested = false;
+    let startPromise = null;
+    let stopPromise = null;
+    let hasScanned = false;
+
+    const stopScanner = async () => {
+      if (stopPromise) return stopPromise;
+
+      stopPromise = (async () => {
+        // Wait for camera startup before stopping or clearing it
+        if (starting && !started && startPromise) {
+          stopRequested = true;
+
+          try {
+            await startPromise;
+          } catch {
+            // Camera startup may have failed
+          }
+        }
+
+        if (instance && started) {
+          try {
+            await instance.stop();
+          } catch (err) {
+            console.warn('Scanner stop:', err);
+          }
+
+          started = false;
+        }
+
+        if (instance) {
+          try {
+            instance.clear();
+          } catch (err) {
+            console.warn('Scanner cleanup:', err);
+          }
+        }
+      })();
+
+      return stopPromise;
+    };
+
+    const extractSku = (decodedText) => {
+      const raw = String(decodedText || '').trim();
+
+      if (!raw) return '';
+
+      let value = raw;
+
+      // Handle normal URLs containing ?sku=...
+      try {
+        const url = new URL(raw);
+
+        value =
+          url.searchParams.get('sku') ||
+          url.pathname.split('/').filter(Boolean).pop() ||
+          raw;
+      } catch {
+        // Not a full URL; process it as a SKU
+      }
+
+      // Handle StockFlow QR formats
+      value = value
+        .replace(/^stockflow:\/\/(?:sku\/)?/i, '')
+        .replace(/^SKU\s*[:#-]\s*/i, '')
+        .trim();
+
+      return value;
+    };
+
+    const startScanner = async () => {
+      try {
+        setScannerError('');
+        setScannerLoading(true);
+
+        const {
+          Html5Qrcode,
+          Html5QrcodeSupportedFormats,
+        } = await import('html5-qrcode');
+
+        if (disposed || !scanRoot.current) return;
+
+        instance = new Html5Qrcode('stockflow-qr-reader', {
+          verbose: false,
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.QR_CODE,
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+          ],
+        });
+
+        starting = true;
+
+        startPromise = instance.start(
+          { facingMode: { ideal: 'environment' } },
+          {
+            fps: 15,
+
+            // Dynamic scanning area adapts to camera size
+            qrbox: (viewfinderWidth, viewfinderHeight) => {
+              const minEdge = Math.min(
+                viewfinderWidth,
+                viewfinderHeight
+              );
+
+              const size = Math.floor(minEdge * 0.75);
+
+              return {
+                width: size,
+                height: size,
+              };
+            },
+
+            aspectRatio: 1,
+            disableFlip: false,
+            videoConstraints: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+          },
+
+          // Successful QR / barcode detection
+          async (decodedText) => {
+            if (disposed || hasScanned) return;
+
+            const normalized = extractSku(decodedText);
+
+            if (!normalized) return;
+
+            hasScanned = true;
+
+            console.log('SCANNED VALUE:', decodedText);
+            console.log('EXTRACTED SKU:', normalized);
+
+            try {
+              // Stop camera before closing scanner
+              await stopScanner();
+
+              if (disposed) return;
+
+              // Automatically search the scanned SKU
+              setScanner(false);
+              lookup(normalized);
+            } catch (err) {
+              console.error('Scan processing error:', err);
+
+              if (!disposed) {
+                hasScanned = false;
+                setScannerError(
+                  'Could not process the scanned code. Please try again.'
+                );
+              }
+            }
+          },
+
+          // Ignore individual frame decoding errors
+          () => {}
+        );
+
+        await startPromise;
+
+        started = true;
+        starting = false;
+
+        if (disposed || stopRequested) {
+          await stopScanner();
+        }
+      } catch (err) {
+        starting = false;
+
+        if (!disposed) {
+          setScannerError(
+            err.message ||
+            'Could not start the camera scanner.'
+          );
+        }
+
+        await stopScanner();
+      } finally {
+        if (!disposed) {
+          setScannerLoading(false);
+        }
+      }
+    };
+
+    startScanner();
+
+    return () => {
+      disposed = true;
+      stopScanner();
+    };
+  }, [scanner, lookup]);
+
+  return (
+    <>
+      <PageHeader
+        title="Product lookup"
+        subtitle="Scan a product QR code or search by SKU or product name"
+      />
+
+      {/* Search form */}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          lookup(sku);
+        }}
+        className="mb-5 flex max-w-2xl flex-wrap gap-2"
+      >
+        <input
+          autoFocus
+          value={sku}
+          onChange={(e) => setSku(e.target.value)}
+          placeholder="Enter product name or SKU (e.g. MK-001)"
+          className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+        />
+
+        <button
+          type="submit"
+          disabled={loading || !sku.trim()}
+          className="flex h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Search size={17} />
+          Search
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (scanner) {
+              setScanner(false);
+            } else {
+              setScannerError('');
+              setScannerLoading(true);
+              setScanner(true);
+            }
+          }}
+          className="flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-slate-700 transition hover:bg-slate-50"
+        >
+          {scanner ? <X size={17} /> : <Camera size={17} />}
+          <span>{scanner ? 'Close Scanner' : 'Scan'}</span>
+        </button>
+      </form>
+
+      {/* Scanner */}
+      {scanner && (
+        <div className="mb-6 w-full max-w-xl">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
+
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
+                  <Camera size={21} />
+                </div>
+
+                <div>
+                  <h3 className="font-semibold text-slate-800">
+                    Scan Product QR / Barcode
+                  </h3>
+
+                  <p className="mt-1 text-xs text-slate-500">
+                    Place the code inside the scanning frame.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setScanner(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-red-50 hover:text-red-600"
+                aria-label="Close scanner"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5">
+              {scannerLoading && (
+                <div className="mb-3 flex items-center justify-center gap-2 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-700">
+                  <Loader2 size={18} className="animate-spin" />
+                  Starting camera...
+                </div>
+              )}
+
+              {scannerError && (
+                <div className="mb-3 flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  <AlertCircle size={19} className="shrink-0" />
+
+                  <div>
+                    <p className="font-semibold">
+                      Scanner error
+                    </p>
+
+                    <p className="mt-1">
+                      {scannerError}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="relative overflow-hidden rounded-xl bg-black">
+                <div
+                  id="stockflow-qr-reader"
+                  ref={scanRoot}
+                  className="min-h-[320px] w-full overflow-hidden sm:min-h-[380px]"
+                />
+
+                {!scannerError && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="relative h-48 w-48 max-w-[75vw] rounded-xl border-2 border-indigo-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.30)]">
+                      <span className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white">
+                        Scan Area
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <p className="mt-4 text-center text-xs text-slate-500">
+                Keep the QR code steady and make sure it is clearly visible.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setScanner(false)}
+                className="mt-4 w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                Close Scanner
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Errors */}
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {/* Loading */}
+      {loading && (
+        <div className="h-40 animate-pulse rounded-xl bg-white" />
+      )}
+
+      {/* Multiple search results */}
+      {showResults && !loading && (
+        <div className="mb-5 max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 p-4">
+            <h3 className="font-semibold text-slate-800">
+              Matching Products
+            </h3>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Select a product to view its complete details.
+            </p>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {searchResults.map((item) => (
+              <button
+                type="button"
+                key={item._id}
+                onClick={() => selectProduct(item)}
+                className="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-slate-50"
+              >
+                <div>
+                  <p className="font-medium text-slate-800">
+                    {item.name}
+                  </p>
+
+                  <p className="mt-1 text-sm text-slate-500">
+                    SKU: {item.sku} · {item.category}
+                  </p>
+                </div>
+
+                <span className="shrink-0 text-sm font-medium text-indigo-600">
+                  View Details →
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Complete product details */}
+      {product && !loading && (
+        <article className="grid gap-6 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-[minmax(0,1fr)_230px]">
+          <div className="flex flex-col gap-5 sm:flex-row">
+            <ProductImage
+              src={product}
+              alt={product.name}
+              className="w-full shrink-0 sm:w-56"
+            />
+
+            <div>
+              <p className="text-sm font-medium text-indigo-600">
+                {product.category}
+              </p>
+
+              <h2 className="mt-1 text-2xl font-semibold">
+                {product.name}
+              </h2>
+
+              <p className="mt-1 text-sm text-slate-500">
+                SKU: {product.sku}
+              </p>
+
+              <p className="mt-4 text-lg font-semibold">
+                Rs. {Number(product.price).toLocaleString()}
+              </p>
+
+              <p className="mt-3 text-sm text-slate-600">
+                {product.description || 'No description provided.'}
+              </p>
+
+              <h3 className="mt-5 font-medium">
+                Warehouse stock
+              </h3>
+
+              {product.stock?.length ? (
+                product.stock.map((item) => (
+                  <p key={item._id} className="mt-1 text-sm">
+                    {item.warehouse?.name}: <b>{item.quantity}</b>
+                  </p>
+                ))
+              ) : (
+                <p className="mt-1 text-sm text-slate-500">
+                  No stock recorded.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-center rounded-lg bg-slate-50 p-4">
+            <QRCodeSVG
+              value={product.sku}
+              size={160}
+              level="M"
+            />
+
+            <p className="mt-2 text-center text-xs text-slate-500">
+              Print this QR code for shelf or product labels · SKU only
+            </p>
+          </div>
+        </article>
+      )}
+    </>
+  );
 }
+
+

@@ -7,6 +7,9 @@ import {
   Loader2,
   Search,
   X,
+  FileSpreadsheet,
+  FileText,
+  Download,
 } from 'lucide-react';
 
 import api from '../services/api';

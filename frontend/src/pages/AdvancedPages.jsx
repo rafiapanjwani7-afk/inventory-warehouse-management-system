@@ -1583,7 +1583,7 @@ export function ProductLookupPage() {
           Search
         </button>
 
-        <button
+        {/* <button
           type="button"
           onClick={() => {
             if (scanner) {
@@ -1598,7 +1598,7 @@ export function ProductLookupPage() {
         >
           {scanner ? <X size={17} /> : <Camera size={17} />}
           <span>{scanner ? 'Close Scanner' : 'Scan'}</span>
-        </button>
+        </button> */}
       </form>
 
       {/* Scanner */}

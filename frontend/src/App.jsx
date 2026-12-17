@@ -36,6 +36,7 @@ const SupplierHistoryPage = lazy(() => import('./pages/SupplierPages').then(modu
 const SupplierProfilePage = lazy(() => import('./pages/SupplierPages').then(module => ({ default: module.SupplierProfilePage })));
 const WarehouseReceiptsPage = lazy(() => import('./pages/SupplierPages').then(module => ({ default: module.WarehouseReceiptsPage })));
 const WarehouseManagersPage = lazy(() => import('./pages/WarehouseManagersPage'));
+const LandingPage = lazy(() => import('./pages/LandingPage'));
 const PRODUCT_PAGE_SIZE = 10;
 
 function Protected({ children, roles }) {
@@ -652,6 +653,7 @@ function AccessDenied(){return <div className="min-h-screen grid place-items-cen
 
 export default function App() {
   return <ThemeProvider><AuthProvider><BrowserRouter><Routes>
+    <Route path="/" element={<Suspense fallback={<div className="min-h-screen bg-slate-50"/>}><LandingPage/></Suspense>}/>
     <Route path="/login" element={<AuthPage/>}/>
     <Route path="/register" element={<AuthPage register/>}/>
     <Route path="/access-denied" element={<AccessDenied/>}/>

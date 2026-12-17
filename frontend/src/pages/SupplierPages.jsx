@@ -49,7 +49,7 @@ function StatusBadge({ status }) {
     'In Transit': 'bg-sky-50 text-sky-700 ring-sky-200',
     Received: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
     Completed: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-    Rejected: 'bg-rose-50 text-rose-700 ring-rose-200',
+    Rejected: 'bg-red-50 text-red-700 ring-red-200',
     Cancelled: 'bg-slate-100 text-slate-600 ring-slate-200'
   };
   return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${styles[status] || styles.Pending}`}>{status}</span>;
@@ -268,7 +268,7 @@ export function SupplierRequestsPage() {
       <SelectField label="" ariaLabel="Filter supply requests by status" value={status} onChange={setStatus} options={[['all', 'All statuses'], ...requestStatuses.map(value => [value, value])]}/>
     </div>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
       : <DataTable columns={['Product', 'Warehouse', 'Quantity', 'Expected delivery', 'Submitted', 'Status', 'Actions']} empty="No supply requests match this search." rows={filtered.map(request => ({
         id: request._id,
         cells: [
@@ -283,7 +283,7 @@ export function SupplierRequestsPage() {
             {request.status === 'Approved' && <button type="button" aria-label={`Dispatch product for ${requestProductName(request)}`} title="Dispatch Product" onClick={() => setDispatching(request)} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white hover:bg-indigo-700"><Truck size={14}/>Dispatch Product</button>}
             {request.status === 'Pending' && <>
               <Link aria-label="Edit request" title="Edit request" to={`/supplier/requests/new?edit=${request._id}`} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-indigo-600"><Pencil size={15}/></Link>
-              <button type="button" aria-label="Cancel request" title="Cancel request" onClick={() => cancel(request)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"><XCircle size={16}/></button>
+              <button type="button" aria-label="Cancel request" title="Cancel request" onClick={() => cancel(request)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"><XCircle size={16}/></button>
             </>}
           </div>
         ]
@@ -382,7 +382,7 @@ export function CreateSupplyRequestPage() {
   return <div>
     <PageTitle title={editId ? 'Edit supply request' : 'Create supply request'} description={editId ? 'Only pending requests can be edited.' : 'Request supply of an associated product or propose a new product for admin review.'} action={<Link to="/supplier/requests" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"><ArrowLeft size={16}/>My requests</Link>}/>
     {loading ? <div className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<Link to="/supplier/requests" className="ml-3 font-semibold underline">Return to requests</Link></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<Link to="/supplier/requests" className="ml-3 font-semibold underline">Return to requests</Link></div>
       : <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
         <div className="mb-6 grid gap-3 sm:grid-cols-2">
           {[['existing', 'Existing product', 'Request a product already associated with your supplier account.'], ['proposed', 'Propose a new product', 'Submit product information for admin review.']].map(([value, title, description]) => <button key={value} type="button" onClick={() => setForm(current => ({ ...current, productType: value, batchNumber: '', expiryDate: '' }))} className={`rounded-xl border p-4 text-left transition ${form.productType === value ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-100' : 'border-slate-200 hover:bg-slate-50'}`}><span className="font-semibold text-slate-800">{title}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{description}</span></button>)}
@@ -429,7 +429,7 @@ export function SupplierDeliveriesPage() {
   return <div>
     <PageTitle title="My deliveries" description="Submit shipment details for approved requests and track warehouse receipt."/>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
       : <DataTable columns={['Product', 'Warehouse', 'Quantity', 'Courier / tracking', 'Dispatch', 'Batch / expiry', 'Receipt', 'Status', 'Action']} empty="Approved and received deliveries will appear here." rows={deliveries.map(request => ({
         id: request._id,
         cells: [
@@ -481,7 +481,7 @@ export function WarehouseReceiptsPage() {
   return <div>
     <PageTitle title="Supply receipts" description="Verify shipments assigned to your warehouse. Inventory is added only after receipt confirmation."/>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
       : <DataTable columns={['Product', 'Supplier', 'Dispatch details', 'Expected', 'Batch / expiry', 'Status', 'Action']} empty="No in-transit supplier deliveries are assigned to your warehouse." rows={inTransit.map(request => ({
         id: request._id,
         cells: [
@@ -517,7 +517,7 @@ export function SupplierProductsPage() {
   return <div>
     <PageTitle title="Supplied products" description="Products and quantities verified by warehouse teams from your received deliveries." action={<Link to="/supplier/history" className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={16}/>Supply history</Link>}/>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
       : <DataTable columns={['Product', 'SKU', 'Category', 'Quantity supplied', 'Warehouse', 'Batch', 'Supply date', 'Status']} empty="Received, warehouse-verified products will appear here." rows={products.map(request => ({
         id: request._id,
         cells: [
@@ -554,7 +554,7 @@ export function SupplierHistoryPage() {
       <Field aria-label="Filter by month" label="" type="month" value={month} onChange={event => setMonth(event.target.value)}/>
     </div>
     {loading ? <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
       : <DataTable columns={['Submitted', 'Product', 'Warehouse', 'Requested', 'Received', 'Dispatch tracking', 'Status']} empty="No supply history matches these filters." rows={filtered.map(request => ({
         id: request._id,
         cells: [
@@ -663,9 +663,9 @@ export function SupplierProfilePage() {
   return <div>
     <PageTitle title="Supplier profile" description="Manage your company details, contact person, product categories, and company logo."/>
     {loading ? <div className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white"/> : error && !profile
-      ? <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
+      ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{error}<button onClick={load} className="ml-3 font-semibold underline">Try again</button></div>
       : <form onSubmit={save} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-        {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+        {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         <div className="mb-6 flex flex-wrap items-center gap-4 border-b border-slate-200 pb-6">
           <div className="relative">
             <UserAvatar user={{ ...profile, image: displayedImage }} size="h-20 w-20" iconSize={30}/>

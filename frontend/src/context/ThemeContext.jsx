@@ -14,7 +14,7 @@ export function ThemeProvider({ children }) {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     localStorage.setItem('stockflow-theme', theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#14100F' : '#FAF7F5');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#102D27' : '#F8F6F0');
   }, [theme]);
 
   const toggleTheme = () => setTheme(current => current === 'dark' ? 'light' : 'dark');

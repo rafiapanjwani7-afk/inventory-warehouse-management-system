@@ -78,8 +78,8 @@ export function ReportsPage() {
   const isWarehouseManager = user?.role === 'warehouseManager';
   const isSalesRepresentative = user?.role === 'salesRepresentative';
 
-  const exportAccent = isDark ? [67, 133, 146] : [59, 123, 136];
-  const exportAccentHex = isDark ? 'FF438592' : 'FF3B7B88';
+  const exportAccent = isDark ? [77, 136, 122] : [23, 63, 53];
+  const exportAccentHex = isDark ? 'FF4D887A' : 'FF173F35';
 
   const allowed = isSalesRepresentative
     ? reportOptions.filter(([type]) => type === 'sales-orders')
@@ -120,19 +120,9 @@ export function ReportsPage() {
       )
     : warehouses;
 
-  const inputClass = `h-10 w-full rounded-lg border px-3 text-sm outline-none transition focus:ring-2 focus:ring-rose-300 ${
-    isDark
-      ? 'border-[#3B2E2A] bg-[#1E1816] text-[#F5F2F0]'
-      : 'border-[#E9DEDA] bg-white text-[#1E1918]'
-  }`;
-
-  const cardClass = `rounded-xl border p-4 ${
-    isDark
-      ? 'border-[#3B2E2A] bg-[#1E1816] text-[#F5F2F0]'
-      : 'border-[#E9DEDA] bg-white text-[#1E1918]'
-  }`;
-
-  const mutedText = isDark ? 'text-[#B6AAA5]' : 'text-[#746966]';
+  const inputClass = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100';
+  const cardClass = 'rounded-xl border border-slate-200 bg-white p-4 text-slate-800';
+  const mutedText = 'text-slate-500';
 
   // Load available report filters
   useEffect(() => {
@@ -403,11 +393,7 @@ export function ReportsPage() {
       {/* Report filters */}
       <form
         onSubmit={run}
-        className={`mb-5 grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 ${
-          isDark
-            ? 'border-[#3B2E2A] bg-[#1E1816]'
-            : 'border-[#E9DEDA] bg-white'
-        }`}
+        className="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
       >
         <select
           value={type}
@@ -474,7 +460,7 @@ export function ReportsPage() {
         <button
           type="submit"
           disabled={loading}
-          className="h-10 rounded-lg bg-[#B5654D] px-4 text-sm font-semibold text-white transition hover:bg-[#A45641] disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-10 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading ? 'Preparing...' : 'Generate report'}
         </button>
@@ -532,11 +518,7 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={exportPdf}
-                className={`flex h-9 items-center gap-2 rounded-lg border px-3 text-sm transition ${
-                  isDark
-                    ? 'border-[#3B2E2A] hover:bg-[#342723]'
-                    : 'border-[#E9DEDA] hover:bg-[#FAF7F5]'
-                }`}
+                className="flex h-9 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm transition hover:bg-slate-100"
               >
                 <FileText size={16} />
                 PDF
@@ -545,7 +527,7 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={exportExcel}
-                className="flex h-9 items-center gap-2 rounded-lg bg-[#B5654D] px-3 text-sm font-medium text-white transition hover:bg-[#A45641]"
+                className="flex h-9 items-center gap-2 rounded-lg bg-indigo-600 px-3 text-sm font-medium text-white transition hover:bg-indigo-700"
               >
                 <FileSpreadsheet size={16} />
                 Excel
